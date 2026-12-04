@@ -79,6 +79,7 @@ fun SubscriptionManagerScreen(
     }
 
     fun refresh(profile: SubscriptionProfile) {
+        if (profileStoreError != null) return
         scope.launch {
             busyIds = busyIds + profile.id
             try {
@@ -134,21 +135,30 @@ fun SubscriptionManagerScreen(
                         Text(profile.lastStatus, style = MaterialTheme.typography.bodySmall)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { refresh(profile) }, enabled = profile.id !in busyIds) {
+                                IconButton(onClick = { refresh(profile) }, enabled = profile.id !in busyIds && profileStoreError == null) {
                                     Icon(Icons.Default.Refresh, contentDescription = "立即更新")
                                 }
                                 TextButton(onClick = {
-                                    saveProfiles(profiles.filterNot { it.id == profile.id })
-                                    val detached = SubscriptionNodeMerger.detach(nodeStore.load(), profile.id)
-                                    nodeStore.save(detached)
-                                    onNodesUpdated(detached)
-                                }) {
+                                    val remainingProfiles = profiles.filterNot { it.id == profile.id }
+                                    runCatching { subscriptionStore.save(remainingProfiles) }
+                                        .onSuccess {
+                                            profiles = remainingProfiles
+                                            profileStoreError = null
+                                            runCatching {
+                                                val detached = SubscriptionNodeMerger.detach(nodeStore.load(), profile.id)
+                                                nodeStore.save(detached)
+                                                onNodesUpdated(detached)
+                                            }.onFailure { profileStoreError = it.message ?: "节点数据不可用，订阅已移除但节点未整理" }
+                                        }
+                                        .onFailure { profileStoreError = it.message ?: "订阅移除失败" }
+                                }, enabled = profileStoreError == null) {
                                     Icon(Icons.Default.Delete, contentDescription = null)
                                     Text("移除订阅")
                                 }
                             }
                             Switch(
                                 checked = profile.autoUpdate,
+                                enabled = profileStoreError == null,
                                 onCheckedChange = { enabled ->
                                     saveProfiles(profiles.map { if (it.id == profile.id) it.copy(autoUpdate = enabled) else it })
                                 }

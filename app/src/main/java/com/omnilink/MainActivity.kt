@@ -81,7 +81,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     var vpnMessage by remember { mutableStateOf<String?>(null) }
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
-    val savedChain = remember { chainStore.load(nodes.map { it.id }.toSet()) }
+    val savedChain = remember { chainStore.load() }
     val firstHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.first) } }
     val secondHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.second) } }
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
@@ -249,7 +249,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                         if (prepare == null) startSelectedProxy()
                                         else vpnPermissionLauncher.launch(prepare)
                                     }
-                                }, enabled = (if (chainEnabled) firstHopIds.isNotEmpty() && secondHopIds.isNotEmpty() else selectedNode != null) || vpnState == OmniVpnService.STATE_STARTED) {
+                                }, enabled = (storageError == null && (if (chainEnabled) firstHopIds.isNotEmpty() && secondHopIds.isNotEmpty() else selectedNode != null)) || vpnState == OmniVpnService.STATE_STARTED) {
                                     Text(if (vpnState == OmniVpnService.STATE_STARTED || vpnState == OmniVpnService.STATE_STARTING) "断开代理" else "连接代理")
                                 }
                             }
@@ -287,7 +287,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                             runCatching { store.save(updated) }
                                                 .onSuccess { replaceNodes(updated) }
                                                 .onFailure { storageError = it.message ?: "节点保存失败" }
-                                        }) { Icon(Icons.Default.Delete, contentDescription = "删除节点") }
+                                        }, enabled = storageError == null) { Icon(Icons.Default.Delete, contentDescription = "删除节点") }
                                     }
                                 )
                             }
