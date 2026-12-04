@@ -53,6 +53,11 @@ object SingBoxConfigBuilder {
         if (node.server.isBlank() || node.port !in 1..65535) {
             return OutboundResult.Unsupported("服务器地址或端口无效")
         }
+        unsupportedTransportReason(node)?.let { return OutboundResult.Unsupported(it) }
+        if (node.rawConfig["security"]?.equals("reality", true) == true &&
+            node.rawConfig["pbk"].isNullOrBlank() && node.rawConfig["public_key"].isNullOrBlank()) {
+            return OutboundResult.Unsupported("Reality 缺少公钥 pbk")
+        }
         when (node.protocol) {
             NodeProtocol.SHADOWSOCKS -> {
                 common["type"] = "shadowsocks"
@@ -154,6 +159,12 @@ object SingBoxConfigBuilder {
             )
         }
         return result
+    }
+
+    private fun unsupportedTransportReason(node: Node): String? {
+        val network = (node.network ?: node.rawConfig["type"])?.lowercase() ?: return null
+        return if (network in setOf("tcp", "raw", "none", "ws", "websocket", "grpc", "httpupgrade")) null
+        else "暂不支持 sing-box 传输类型：$network"
     }
 
     private fun transport(node: Node): Map<String, Any?>? {
