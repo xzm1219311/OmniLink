@@ -17,12 +17,12 @@ class SingBoxChainConfigBuilderTest {
         val result = SingBoxChainConfigBuilder.build(nodes, profile)
         assertTrue(result is SingBoxBuildResult.Success)
         val json = (result as SingBoxBuildResult.Success).json
-        assertTrue(json.contains("\\"type\\":\\"urltest\\""))
-        assertTrue(json.contains("\\"tag\\":\\"chain-hop-1-auto\\""))
-        assertTrue(json.contains("\\"tag\\":\\"chain-hop-2-auto\\""))
-        assertTrue(json.contains("\\"detour\\":\\"chain-hop-1-auto\\""))
-        assertTrue(json.contains("\\"final\\":\\"chain-hop-2-auto\\""))
-        assertTrue(json.contains("\\"interrupt_exist_connections\\":true"))
+        assertTrue(json.contains("\"type\":\"urltest\""))
+        assertTrue(json.contains("\"tag\":\"chain-hop-1-auto\""))
+        assertTrue(json.contains("\"tag\":\"chain-hop-2-auto\""))
+        assertTrue(json.contains("\"detour\":\"chain-hop-1-auto\""))
+        assertTrue(json.contains("\"final\":\"chain-hop-2-auto\""))
+        assertTrue(json.contains("\"interrupt_exist_connections\":true"))
     }
 
     @Test fun rejectsLessThanTwoHops() {
