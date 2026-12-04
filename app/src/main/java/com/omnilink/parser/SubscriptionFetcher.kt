@@ -14,10 +14,7 @@ object SubscriptionFetcher {
     private const val MAX_REDIRECTS = 5
 
     fun fetch(address: String): Result<String> = runCatching {
-        var current = URL(address.trim())
-        require(current.protocol.equals("https", ignoreCase = true)) {
-            "为保护订阅凭据，目前只允许 HTTPS 订阅地址"
-        }
+        var current = SubscriptionUrlPolicy.parse(address)
         var redirects = 0
         while (true) {
             val connection = (current.openConnection() as? HttpURLConnection)
@@ -35,11 +32,7 @@ object SubscriptionFetcher {
                 if (status in 300..399) {
                     check(redirects++ < MAX_REDIRECTS) { "订阅重定向次数过多" }
                     val location = connection.getHeaderField("Location") ?: error("订阅重定向缺少 Location")
-                    val next = URL(current, location)
-                    require(next.protocol.equals("https", ignoreCase = true)) {
-                        "订阅重定向到非 HTTPS 地址，已阻止以免泄露 token"
-                    }
-                    current = next
+                    current = SubscriptionUrlPolicy.resolveRedirect(current, location)
                     continue
                 }
                 check(status in 200..299) {
