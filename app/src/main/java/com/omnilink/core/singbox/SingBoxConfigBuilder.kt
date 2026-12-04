@@ -173,7 +173,7 @@ object SingBoxConfigBuilder {
             ?.trim()?.takeIf(String::isNotEmpty) ?: return null
         val numeric = raw.toDoubleOrNull()
         if (numeric != null) return numeric.takeIf { it > 0.0 && it <= 1_000_000.0 }
-        val match = Regex("""^(\\d+(?:\\.\\d+)?)\\s*([KMGT]?)([bB])ps$""")
+        val match = Regex("""^(\d+(?:\.\d+)?)\s*([KMGT]?)([bB])ps$""")
             .matchEntire(raw) ?: return null
         val amount = match.groupValues[1].toDoubleOrNull() ?: return null
         val prefix = match.groupValues[2]
