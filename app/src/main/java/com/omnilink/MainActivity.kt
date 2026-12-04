@@ -100,7 +100,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         firstHopIds.retainAll(validIds)
         secondHopIds.retainAll(validIds)
         chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
-        if (selectedNodeId !in validIds) selectedNodeId = updated.firstOrNull()?.id
+        if (selectedNodeId == null || selectedNodeId !in validIds) selectedNodeId = updated.firstOrNull()?.id
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
