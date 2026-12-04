@@ -10,12 +10,10 @@ import android.net.NetworkCapabilities
 import android.system.OsConstants
 import android.os.Build
 import android.os.IBinder
-import android.os.Process
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.nekohasekai.libbox.*
 import java.net.NetworkInterface as JavaNetworkInterface
-import java.net.InetSocketAddress
 
 /** Android VPN owner and sing-box CommandServer bridge. */
 class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
@@ -43,9 +41,6 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var stopRequested = false
     private var tunInterface: ParcelFileDescriptor? = null
     private var stopping = false
-    @Volatile private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
-    @Volatile private var defaultNetworkListener: InterfaceUpdateListener? = null
-    @Volatile private var defaultNetwork: android.net.Network? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -176,76 +171,10 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         return pfd.fd
     }
 
-    override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner {
-        val owner = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val uid = getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
-                ipProtocol,
-                InetSocketAddress(sourceAddress, sourcePort),
-                InetSocketAddress(destinationAddress, destinationPort)
-            )
-            check(uid != Process.INVALID_UID) { "找不到连接所属应用" }
-            ConnectionOwner().apply { userId = uid }
-        } else {
-            Libbox.findConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort)
-        }
-        val packages = packageManager.getPackagesForUid(owner.userId)
-        owner.userName = packages?.firstOrNull().orEmpty()
-        owner.setAndroidPackageNames(StringArray(packages?.toList()?.iterator() ?: emptyList<String>().iterator()))
-        return owner
-    }
-
-    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
-        closeDefaultInterfaceMonitor(listener)
-        val manager = getSystemService(ConnectivityManager::class.java)
-        defaultNetworkListener = listener
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: android.net.Network) {
-                defaultNetwork = network
-                publishDefaultInterface(network, listener)
-            }
-
-            override fun onLinkPropertiesChanged(
-                network: android.net.Network,
-                linkProperties: android.net.LinkProperties
-            ) {
-                if (network == defaultNetwork) publishDefaultInterface(network, listener, linkProperties)
-            }
-
-            override fun onLost(network: android.net.Network) {
-                if (network == defaultNetwork) {
-                    defaultNetwork = null
-                    listener.updateDefaultInterface("", -1, false, false)
-                }
-            }
-        }
-        defaultNetworkCallback = callback
-        manager.registerDefaultNetworkCallback(callback)
-        manager.activeNetwork?.let {
-            defaultNetwork = it
-            publishDefaultInterface(it, listener)
-        }
-    }
-
-    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
-        val callback = defaultNetworkCallback
-        if (callback != null) {
-            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
-        }
-        defaultNetworkCallback = null
-        defaultNetworkListener = null
-        defaultNetwork = null
-    }
-
-    private fun publishDefaultInterface(
-        network: android.net.Network,
-        listener: InterfaceUpdateListener,
-        linkProperties: android.net.LinkProperties? = getSystemService(ConnectivityManager::class.java).getLinkProperties(network)
-    ) {
-        val interfaceName = linkProperties?.interfaceName
-        if (interfaceName.isNullOrBlank()) return
-        val index = runCatching { JavaNetworkInterface.getByName(interfaceName)?.index ?: -1 }.getOrDefault(-1)
-        if (index > 0) listener.updateDefaultInterface(interfaceName, index, false, false)
-    }
+    override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner =
+        throw UnsupportedOperationException("Connection owner lookup is not enabled")
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
     override fun getInterfaces(): NetworkInterfaceIterator {
         val manager = getSystemService(ConnectivityManager::class.java)
         val javaInterfaces = JavaNetworkInterface.getNetworkInterfaces()?.toList().orEmpty()

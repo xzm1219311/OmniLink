@@ -216,7 +216,11 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
                                     trailingContent = {
                                         IconButton(onClick = {
                                             nodes.remove(node)
+                                            firstHopIds.remove(node.id)
+                                            secondHopIds.remove(node.id)
+                                            if (selectedNodeId == node.id) selectedNodeId = nodes.firstOrNull()?.id
                                             store.save(nodes)
+                                            chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
                                         }) { Icon(Icons.Default.Delete, contentDescription = "删除节点") }
                                     }
                                 )
