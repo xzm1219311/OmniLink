@@ -217,6 +217,7 @@ object SubscriptionParser {
         val obfs = map["obfs"] as? Map<*, *>
         obfs?.text("type")?.let { raw["obfs"] = it }
         obfs?.text("password")?.let { raw["obfs-password"] = it }
+        if (map["smux"] is Map<*, *>) raw["smux"] = "true"
         return raw
     }
 
@@ -319,9 +320,11 @@ object SubscriptionParser {
             }
             reality.text("short_id")?.let { raw["sid"] = it }
         }
+        tls?.get("insecure")?.let { raw["insecure"] = it.toString() }
         val obfs = map["obfs"] as? Map<*, *>
         obfs?.text("type")?.let { raw["obfs"] = it }
         obfs?.text("password")?.let { raw["obfs-password"] = it }
+        if (map["multiplex"] is Map<*, *>) raw["multiplex"] = "true"
         return raw
     }
 
