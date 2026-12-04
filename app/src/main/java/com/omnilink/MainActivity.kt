@@ -78,8 +78,8 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     var showManual by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var vpnPermissionStatus by remember { mutableStateOf("尚未请求系统 VPN 授权") }
-    var vpnState by remember { mutableStateOf(OmniVpnService.STATE_STOPPED) }
-    var vpnMessage by remember { mutableStateOf<String?>(null) }
+    var vpnState by remember { mutableStateOf(OmniVpnService.lastState) }
+    var vpnMessage by remember { mutableStateOf(OmniVpnService.lastMessage) }
     var exitIp by remember { mutableStateOf<String?>(null) }
     var exitIpError by remember { mutableStateOf<String?>(null) }
     var checkingExitIp by remember { mutableStateOf(false) }
