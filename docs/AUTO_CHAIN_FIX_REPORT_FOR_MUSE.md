@@ -6,7 +6,7 @@
 - 本次代码基线（报告提交前）：`6c3fa405fe207cb66c57ad7acb1dffee4a8feee0`
 - 原审查基线：`b53650dd66eb2a85279dfaf94f337736be09364f`
 - 核心版本：sing-box / libbox 1.14.7
-- 当前状态：源码修改已提交；GitHub Actions Run `47344819605` 正在排队/执行中，**尚未获得最终 CI 结论**；没有进行 Android 真机数据面验收。
+- 当前状态：源码修改已提交；GitHub Actions 会在本报告和代码提交后自动运行；**请以仓库 Actions 页面最新一条 Android CI 的最终结论为准**。本报告撰写时尚未获得最终 CI 结论；没有进行 Android 真机数据面验收。
 - 本报告目的：请 Muse 针对修改后的真实仓库代码和生成配置重新做静态审查、官方 sing-box 1.14.7 配置校验与云端实验设计复核。
 
 ## 0. 本次修改原则
@@ -199,12 +199,12 @@
 
 - 核心代码及测试逐文件提交至 `main`；
 - 最新代码提交（本报告提交前）：`6c3fa405fe207cb66c57ad7acb1dffee4a8feee0`；
-- 对应 GitHub Actions Run：`47344819605`；
+- 对应 GitHub Actions：请打开仓库 Actions 页面，选择最新的 Android CI run（文档提交会触发新的 CI，因此旧 run 可能被并发策略取消）；
 - CI 在撰写本报告时处于 queued / in progress，最终状态需以 GitHub Actions 页面为准；
 - 目前没有声称 sing-box check 已通过，也没有声称 APK 已重新构建或真机测试通过。
 
 建议验证入口：
-- GitHub Actions：`https://github.com/xzm1219311/OmniLink/actions/runs/47344819605`
+- GitHub Actions（最新运行）：`https://github.com/xzm1219311/OmniLink/actions`
 - 代码仓库：`https://github.com/xzm1219311/OmniLink`
 
 ---
