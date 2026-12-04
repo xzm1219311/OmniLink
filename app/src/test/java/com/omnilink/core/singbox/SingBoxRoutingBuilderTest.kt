@@ -19,7 +19,9 @@ class SingBoxRoutingBuilderTest {
         assertEquals("proxy", proxy["final"])
         assertEquals("direct", direct["final"])
         assertFalse(proxy.containsKey("rule_set"))
-        assertFalse(direct.containsKey("rules"))
+        val directRules = direct["rules"] as List<*>
+        assertEquals(1, directRules.size)
+        assertEquals("hijack-dns", (directRules[0] as Map<*, *>)["action"])
     }
 
     @Test fun customRulesArePlacedBeforeDefaultRules() {
@@ -27,8 +29,9 @@ class SingBoxRoutingBuilderTest {
             RoutingRule(RoutingMatchType.DOMAIN_SUFFIX, "example.com", RoutingAction.DIRECT),
             RoutingRule(RoutingMatchType.PACKAGE_NAME, "com.example.app", RoutingAction.PROXY)
         )))["rules"] as List<*>
-        assertEquals(listOf("example.com"), (rules[0] as Map<*, *>)["domain_suffix"])
-        assertEquals(listOf("com.example.app"), (rules[1] as Map<*, *>)["package_name"])
+        assertEquals("hijack-dns", (rules[0] as Map<*, *>)["action"])
+        assertEquals(listOf("example.com"), (rules[1] as Map<*, *>)["domain_suffix"])
+        assertEquals(listOf("com.example.app"), (rules[2] as Map<*, *>)["package_name"])
     }
 
     @Test fun invalidPackageAndCidrAreRejected() {
@@ -42,6 +45,13 @@ class SingBoxRoutingBuilderTest {
                 RoutingRule(RoutingMatchType.IP_CIDR, "999.1.1.1/99", RoutingAction.DIRECT)
             )))
         }
+    }
+
+    @Test fun dnsHijackingAndResolverAreAlwaysConfigured() {
+        val route = SingBoxRoutingBuilder.build(RoutingPolicy(), "chain-hop-2-auto")
+        assertEquals("dns-direct", route["default_domain_resolver"])
+        val rules = route["rules"] as List<*>
+        assertEquals(mapOf("protocol" to "dns", "action" to "hijack-dns"), rules.first())
     }
 
     @Test fun disabledRulesAreIgnored() {

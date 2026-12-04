@@ -21,6 +21,7 @@ data class RoutingPolicy(
 object SingBoxRoutingBuilder {
     fun build(policy: RoutingPolicy, proxyOutboundTag: String = "proxy"): Map<String, Any?> {
         val rules = mutableListOf<Map<String, Any?>>()
+        rules += mapOf("protocol" to "dns", "action" to "hijack-dns")
         if (policy.mode == RoutingMode.RULE) {
             policy.customRules.filter { it.enabled }.forEach { rule ->
                 val value = rule.value.trim()
@@ -74,6 +75,7 @@ object SingBoxRoutingBuilder {
 
         return buildMap {
             put("auto_detect_interface", true)
+            put("default_domain_resolver", "dns-direct")
             if (ruleSets.isNotEmpty()) put("rule_set", ruleSets)
             if (rules.isNotEmpty()) put("rules", rules)
             put("final", when (policy.mode) {

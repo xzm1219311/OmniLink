@@ -57,6 +57,7 @@ object SingBoxChainConfigBuilder {
                 "stack" to "mixed"
             )),
             "outbounds" to outbounds,
+            "dns" to SingBoxDnsBuilder.build(finalTag),
             "route" to route
         )
         return SingBoxBuildResult.Success(SingBoxConfigBuilder.Json.encode(root))
