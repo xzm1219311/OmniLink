@@ -36,6 +36,7 @@ import coil.compose.AsyncImage
 import com.omnilink.data.WallpaperMedia
 import com.omnilink.data.WallpaperRotationMode
 import com.omnilink.data.WallpaperSettings
+import com.omnilink.data.WallpaperRotation
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
@@ -201,14 +202,31 @@ fun WallpaperBackground(settings: WallpaperSettings, modifier: Modifier = Modifi
     var index by remember(settings.items, settings.selectedIndex) {
         mutableIntStateOf(settings.selectedIndex.coerceIn(0, settings.items.lastIndex))
     }
-    LaunchedEffect(settings.items, settings.rotationEnabled, settings.rotationIntervalSeconds, settings.rotationMode) {
-        if (!settings.rotationEnabled || settings.items.size < 2) return@LaunchedEffect
-        while (true) {
-            delay(settings.rotationIntervalSeconds.coerceIn(10, 600) * 1000L)
-            index = when (settings.rotationMode) {
-                WallpaperRotationMode.SEQUENTIAL -> (index + 1) % settings.items.size
-                WallpaperRotationMode.RANDOM -> if (settings.items.size < 2) index else (index + Random.nextInt(1, settings.items.size)) % settings.items.size
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            appResumed = when (event) {
+                Lifecycle.Event.ON_RESUME -> true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP, Lifecycle.Event.ON_DESTROY -> false
+                else -> appResumed
             }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(settings.items, settings.rotationEnabled, settings.rotationIntervalSeconds, settings.rotationMode, appResumed) {
+        if (!appResumed || !settings.rotationEnabled || settings.items.size < 2) return@LaunchedEffect
+        while (appResumed) {
+            delay(settings.rotationIntervalSeconds.coerceIn(10, 600) * 1000L)
+            index = WallpaperRotation.nextIndex(
+                currentIndex = index,
+                itemCount = settings.items.size,
+                mode = settings.rotationMode,
+                randomOffset = Random.nextInt(1, settings.items.size)
+            )
         }
     }
     val item = settings.items.getOrNull(index) ?: return
