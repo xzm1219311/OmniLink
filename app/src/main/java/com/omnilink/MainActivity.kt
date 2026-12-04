@@ -269,7 +269,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     when (vpnState) {
-                                        OmniVpnService.STATE_STARTED -> "已连接"
+                                        OmniVpnService.STATE_STARTED -> "核心已启动"
                                         OmniVpnService.STATE_STARTING -> "正在连接"
                                         OmniVpnService.STATE_ERROR -> "连接失败"
                                         else -> "未连接"
@@ -278,6 +278,11 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                 )
                                 Text(selectedNode?.let { "当前节点：${it.name} · ${it.protocol.name}" } ?: "请先添加节点",
                                     style = MaterialTheme.typography.bodySmall)
+                                if (vpnState == OmniVpnService.STATE_STARTED) {
+                                    Text("核心启动不代表网络一定可用；请检测出口 IP 确认实际连通性。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 Text(vpnMessage ?: vpnPermissionStatus, style = MaterialTheme.typography.bodySmall)
                                 exitIp?.let { Text("当前出口 IP：$it", style = MaterialTheme.typography.bodySmall) }
                                 exitIpError?.let { Text("出口检测失败：$it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
