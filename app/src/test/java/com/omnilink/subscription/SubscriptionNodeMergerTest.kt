@@ -29,8 +29,18 @@ class SubscriptionNodeMergerTest {
 
     @Test fun claimsMatchingManualNodesWithoutDuplicatingThem() {
         val manual = node("existing")
-        val merged = SubscriptionNodeMerger.merge(listOf(manual), listOf(manual.copy(name = "new name")), "sub-a")
+        val subscriptionVersion = manual.copy(
+            name = "updated from subscription",
+            server = "fresh.example",
+            password = "fresh-password",
+            rawConfig = mapOf("path" to "/new")
+        )
+        val merged = SubscriptionNodeMerger.merge(listOf(manual), listOf(subscriptionVersion), "sub-a")
         assertEquals(1, merged.nodes.size)
+        assertEquals("updated from subscription", merged.nodes.single().name)
+        assertEquals("fresh.example", merged.nodes.single().server)
+        assertEquals("fresh-password", merged.nodes.single().password)
+        assertEquals("/new", merged.nodes.single().rawConfig["path"])
         assertEquals("sub-a", merged.nodes.single().rawConfig[SubscriptionUpdater.SOURCE_KEY])
         assertEquals(1, merged.claimedCount)
         assertEquals(1, merged.ownedCount)

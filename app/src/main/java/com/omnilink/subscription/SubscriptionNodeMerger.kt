@@ -18,10 +18,14 @@ object SubscriptionNodeMerger {
         val retainedIds = retained.mapTo(mutableSetOf()) { it.id }
 
         var claimed = 0
+        val incomingById = incomingUnique.associateBy { it.id }
         val retainedWithClaims = retained.map { node ->
             if (node.id in incomingIds && node.rawConfig[SubscriptionUpdater.SOURCE_KEY].isNullOrBlank()) {
                 claimed += 1
-                node.copy(rawConfig = node.rawConfig + (SubscriptionUpdater.SOURCE_KEY to sourceId))
+                val refreshed = incomingById.getValue(node.id)
+                refreshed.copy(
+                    rawConfig = refreshed.rawConfig + (SubscriptionUpdater.SOURCE_KEY to sourceId)
+                )
             } else {
                 node
             }
