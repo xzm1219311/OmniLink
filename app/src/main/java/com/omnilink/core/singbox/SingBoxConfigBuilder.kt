@@ -204,6 +204,11 @@ object SingBoxConfigBuilder {
         node.fingerprint?.takeIf(String::isNotBlank)?.let {
             result["utls"] = mapOf("enabled" to true, "fingerprint" to it)
         }
+        val skipCertificateVerification =
+            node.rawConfig["skip-cert-verify"].equals("true", ignoreCase = true) ||
+                node.rawConfig["insecure"].equals("true", ignoreCase = true) ||
+                node.rawConfig["allowInsecure"].equals("1", ignoreCase = true)
+        if (skipCertificateVerification) result["insecure"] = true
         (node.rawConfig["skip-cert-verify"] ?: node.rawConfig["skip_cert_verify"] ?: node.rawConfig["insecure"])
             ?.toBooleanStrictOrNull()?.let { result["insecure"] = it }
         node.rawConfig["alpn"]?.split(',')?.map(String::trim)?.filter(String::isNotBlank)
@@ -221,6 +226,12 @@ object SingBoxConfigBuilder {
     }
 
     private fun unsupportedTransportReason(node: Node): String? {
+        if (!node.rawConfig["dialer-proxy"].isNullOrBlank()) {
+            return "节点依赖 Clash dialer-proxy，当前尚未转换该上游关系"
+        }
+        if (!node.rawConfig["smux"].isNullOrBlank() || !node.rawConfig["multiplex"].isNullOrBlank()) {
+            return "节点包含尚未适配的多路复用参数，已阻止静默丢弃"
+        }
         val network = (node.network ?: node.rawConfig["network"])?.lowercase() ?: return null
         return if (network in setOf("tcp", "raw", "none", "ws", "websocket", "grpc", "httpupgrade")) null
         else "暂不支持 sing-box 传输类型：$network"
