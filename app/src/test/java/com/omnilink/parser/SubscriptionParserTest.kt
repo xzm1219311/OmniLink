@@ -171,6 +171,14 @@ class SubscriptionParserTest {
         assertTrue(singBoxConfig.json.contains("\"password\":\"camouflage\""))
     }
 
+    @Test fun retainsSingBoxTlsInsecureAndMultiplexMarkers() {
+        val json = """{"outbounds":[{"type":"vless","tag":"multiplexed","server":"edge.example.com","server_port":443,"uuid":"123e4567-e89b-12d3-a456-426614174000","tls":{"enabled":true,"insecure":true},"multiplex":{"enabled":true,"protocol":"smux"}}]}"""
+        val node = SubscriptionParser.parse(json).nodes.single()
+        assertEquals("true", node.rawConfig["insecure"])
+        assertEquals("true", node.rawConfig["multiplex"])
+        assertTrue(SingBoxConfigBuilder.build(node) is SingBoxBuildResult.Unsupported)
+    }
+
     @Test fun parsesSip008JsonArray() {
         val json = """[{"server":"ss.example.com","server_port":8388,"method":"chacha20-ietf-poly1305","password":"secret","remarks":"office"}]"""
         val result = SubscriptionParser.parse(json)
