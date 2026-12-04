@@ -1,8 +1,13 @@
 package com.omnilink
 
+import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import com.omnilink.data.Node
 import com.omnilink.data.NodeProtocol
 import com.omnilink.data.NodeStore
@@ -32,6 +38,11 @@ private fun OmniLinkApp(store: NodeStore) {
     var showImport by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var vpnPermissionStatus by remember { mutableStateOf("尚未请求系统 VPN 授权") }
+    val context = LocalContext.current
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        vpnPermissionStatus = if (result.resultCode == Activity.RESULT_OK) "系统 VPN 授权已通过；代理内核尚未接入，暂不能转发流量。" else "系统 VPN 授权未完成。"
+    }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Scaffold(bottomBar = {
@@ -72,6 +83,13 @@ private fun OmniLinkApp(store: NodeStore) {
                                 Text("当前版本尚未集成真实代理内核，暂不能转发网络流量。",
                                     color = MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodySmall)
+                                Spacer(Modifier.height(8.dp))
+                                Text(vpnPermissionStatus, style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = {
+                                    val prepare = VpnService.prepare(context)
+                                    if (prepare == null) vpnPermissionStatus = "系统 VPN 授权已通过；代理内核尚未接入，暂不能转发流量。"
+                                    else vpnPermissionLauncher.launch(prepare)
+                                }) { Text("请求系统 VPN 授权") }
                             }
                         }
                     }
