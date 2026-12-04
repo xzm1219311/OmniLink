@@ -39,11 +39,14 @@ import com.omnilink.core.singbox.ChainHop
 import com.omnilink.data.ChainSelectionStore
 import com.omnilink.data.WallpaperStore
 import com.omnilink.data.RoutingPolicyStore
+import com.omnilink.data.SubscriptionStore
 import com.omnilink.data.WallpaperSettings
 import com.omnilink.core.singbox.RoutingPolicy
 import com.omnilink.ui.WallpaperScreen
 import com.omnilink.ui.WallpaperBackground
 import com.omnilink.ui.RoutingSettingsScreen
+import com.omnilink.ui.SubscriptionManagerScreen
+import com.omnilink.subscription.SubscriptionUpdateScheduler
 import com.omnilink.core.CoreKind
 import com.omnilink.core.CoreStartResult
 import com.omnilink.vpn.OmniVpnService
@@ -55,12 +58,14 @@ class MainActivity : ComponentActivity() {
         val chainStore = ChainSelectionStore(applicationContext)
         val wallpaperStore = WallpaperStore(applicationContext)
         val routingStore = RoutingPolicyStore(applicationContext)
-        setContent { OmniLinkApp(store, chainStore, wallpaperStore, routingStore) }
+        val subscriptionStore = SubscriptionStore(applicationContext)
+        SubscriptionUpdateScheduler.ensureScheduled(applicationContext)
+        setContent { OmniLinkApp(store, chainStore, wallpaperStore, routingStore, subscriptionStore) }
     }
 }
 
 @Composable
-private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallpaperStore: WallpaperStore, routingStore: RoutingPolicyStore) {
+private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallpaperStore: WallpaperStore, routingStore: RoutingPolicyStore, subscriptionStore: SubscriptionStore) {
     var selected by remember { mutableStateOf("首页") }
     val nodes = remember { mutableStateListOf<Node>().apply { addAll(store.load()) } }
     var showImport by remember { mutableStateOf(false) }
@@ -233,6 +238,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(6.dp)); Text("手动添加")
                             }
+                            OutlinedButton(onClick = { selected = "订阅" }) { Text("订阅管理") }
                         }
                     }
                     if (nodes.isEmpty()) {
@@ -258,6 +264,11 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                             }
                         }
                     }
+                } else if (selected == "订阅") {
+                    item { SubscriptionManagerScreen(subscriptionStore, store) { updated ->
+                        nodes.clear()
+                        nodes.addAll(updated)
+                    } }
                 } else if (selected == "链路") {
                     item {
                         Text("链式代理 · 自动测速", style = MaterialTheme.typography.titleLarge)

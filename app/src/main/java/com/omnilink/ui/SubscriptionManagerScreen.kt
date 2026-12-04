@@ -1,0 +1,191 @@
+package com.omnilink.ui
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.omnilink.data.Node
+import com.omnilink.data.NodeStore
+import com.omnilink.data.SubscriptionProfile
+import com.omnilink.data.SubscriptionStore
+import com.omnilink.subscription.SubscriptionRefreshResult
+import com.omnilink.subscription.SubscriptionUpdater
+import kotlinx.coroutines.launch
+import java.net.URI
+import java.util.UUID
+
+@Composable
+fun SubscriptionManagerScreen(
+    subscriptionStore: SubscriptionStore,
+    nodeStore: NodeStore,
+    onNodesUpdated: (List<Node>) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var profiles by remember { mutableStateOf(subscriptionStore.load()) }
+    var adding by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("") }
+    var draftUrl by remember { mutableStateOf("") }
+    var draftAutoUpdate by remember { mutableStateOf(true) }
+    var draftInterval by remember { mutableIntStateOf(60) }
+    var busyIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun saveProfiles(next: List<SubscriptionProfile>) {
+        profiles = next
+        subscriptionStore.save(next)
+    }
+
+    fun refresh(profile: SubscriptionProfile) {
+        scope.launch {
+            busyIds = busyIds + profile.id
+            when (val result = SubscriptionUpdater.refresh(context, profile)) {
+                is SubscriptionRefreshResult.Success -> {
+                    profiles = subscriptionStore.load()
+                    onNodesUpdated(nodeStore.load())
+                }
+                is SubscriptionRefreshResult.Failure -> {
+                    SubscriptionUpdater.markFailure(context, profile, result.reason)
+                    profiles = subscriptionStore.load()
+                }
+            }
+            busyIds = busyIds - profile.id
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("订阅管理", style = MaterialTheme.typography.titleLarge)
+        Text("订阅地址使用 Android Keystore 加密保存。自动更新由系统后台任务执行，通常需要网络可用和省电策略允许。",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = {
+            draftName = ""
+            draftUrl = ""
+            draftAutoUpdate = true
+            draftInterval = 60
+            error = null
+            adding = true
+        }) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Text("添加订阅")
+        }
+        if (profiles.isEmpty()) {
+            Text("尚未保存订阅。可添加 HTTPS 订阅地址并手动更新。")
+        } else {
+            profiles.forEach { profile ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(profile.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            Uri.parse(profile.url).host ?: "HTTPS 订阅",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(profile.lastStatus, style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { refresh(profile) }, enabled = profile.id !in busyIds) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "立即更新")
+                                }
+                                TextButton(onClick = {
+                                    saveProfiles(profiles.filterNot { it.id == profile.id })
+                                }) {
+                                    Icon(Icons.Default.Delete, contentDescription = null)
+                                    Text("移除订阅")
+                                }
+                            }
+                            Switch(
+                                checked = profile.autoUpdate,
+                                onCheckedChange = { enabled ->
+                                    saveProfiles(profiles.map { if (it.id == profile.id) it.copy(autoUpdate = enabled) else it })
+                                }
+                            )
+                        }
+                        Text("自动更新间隔", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(15, 30, 60, 360).forEach { minutes ->
+                                FilterChip(
+                                    selected = profile.intervalMinutes == minutes,
+                                    onClick = {
+                                        saveProfiles(profiles.map { if (it.id == profile.id) it.copy(intervalMinutes = minutes) else it })
+                                    },
+                                    label = { Text(if (minutes < 60) "${minutes}分钟" else "${minutes / 60}小时") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (adding) {
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("添加 HTTPS 订阅") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = draftName, onValueChange = { draftName = it }, label = { Text("名称（可选）") }, singleLine = true)
+                    OutlinedTextField(value = draftUrl, onValueChange = { draftUrl = it; error = null }, label = { Text("HTTPS 订阅地址") }, singleLine = true)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("启用自动更新")
+                        Switch(checked = draftAutoUpdate, onCheckedChange = { draftAutoUpdate = it })
+                    }
+                    Text("更新间隔")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(15, 30, 60, 360).forEach { minutes ->
+                            FilterChip(
+                                selected = draftInterval == minutes,
+                                onClick = { draftInterval = minutes },
+                                label = { Text(if (minutes < 60) "${minutes}分" else "${minutes / 60}小时") }
+                            )
+                        }
+                    }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = draftUrl.isNotBlank(), onClick = {
+                    val uri = runCatching { URI(draftUrl.trim()) }.getOrNull()
+                    if (uri?.scheme != "https" || uri.host.isNullOrBlank()) {
+                        error = "请输入有效的 HTTPS 订阅地址"
+                    } else {
+                        val profile = SubscriptionProfile(
+                            id = UUID.randomUUID().toString(),
+                            name = draftName.trim().ifBlank { uri.host },
+                            url = uri.toString(),
+                            autoUpdate = draftAutoUpdate,
+                            intervalMinutes = draftInterval
+                        )
+                        saveProfiles(profiles + profile)
+                        adding = false
+                        refresh(profile)
+                    }
+                }) { Text("保存并更新") }
+            },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("取消") } }
+        )
+    }
+}
