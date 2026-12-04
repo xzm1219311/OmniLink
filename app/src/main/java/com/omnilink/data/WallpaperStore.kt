@@ -23,7 +23,7 @@ class WallpaperStore(context: Context) {
 
     fun load(): WallpaperSettings {
         val items = runCatching {
-            val array = JSONArray(prefs.getString(KEY_ITEMS, "[]"))
+            val array = JSONArray(prefs.getString(KEY_ITEMS, "[]").orEmpty())
             buildList {
                 for (index in 0 until array.length()) {
                     val item = array.optJSONObject(index) ?: continue
