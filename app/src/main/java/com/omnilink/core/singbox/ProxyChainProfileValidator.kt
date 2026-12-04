@@ -2,7 +2,6 @@ package com.omnilink.core.singbox
 
 import java.net.URI
 
-/** Rejects unsafe or ambiguous auto-selection profiles before any sing-box JSON is emitted. */
 object ProxyChainProfileValidator {
     private val supportedIntervals = setOf("30s", "1m", "3m", "5m", "10m")
 
@@ -17,8 +16,10 @@ object ProxyChainProfileValidator {
             testUri.rawFragment != null) {
             return "测速地址必须是有效的 HTTPS 地址，且不能包含账号信息或片段"
         }
-        if (profile.interval !in supportedIntervals) return "测速间隔仅支持 30s、1m、3m、5m、10m"
-        if (profile.tolerance !in 0..1000) return "切换容差必须在 0–1000ms"
+        if (profile.interval !in supportedIntervals || profile.laterHopInterval !in supportedIntervals) {
+            return "测速间隔仅支持 30s、1m、3m、5m、10m"
+        }
+        if (profile.tolerance !in 100..1000) return "切换容差必须在 100–1000ms，避免因微小抖动频繁切换"
 
         val seen = mutableSetOf<String>()
         profile.hops.forEachIndexed { index, hop ->
