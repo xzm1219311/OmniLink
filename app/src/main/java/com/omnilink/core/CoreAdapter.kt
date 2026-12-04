@@ -24,6 +24,7 @@ sealed interface CoreValidation {
 }
 
 sealed interface CoreStartResult {
+    data object Starting : CoreStartResult
     data object Started : CoreStartResult
     data class Failed(val reason: String) : CoreStartResult
 }
