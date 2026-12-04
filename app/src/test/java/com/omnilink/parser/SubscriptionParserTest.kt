@@ -1,0 +1,104 @@
+package com.omnilink.parser
+
+import com.omnilink.data.NodeProtocol
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class SubscriptionParserTest {
+    @Test fun parsesVlessRealityUriAndKeepsTransportFields() {
+        val result = NodeUriParser.parse("vless://123e4567-e89b-12d3-a456-426614174000@example.com:443?encryption=none&security=reality&sni=cdn.example.com&type=ws&flow=xtls-rprx-vision#edge")
+        assertTrue(result.isSuccess)
+        val node = result.getOrThrow()
+        assertEquals(NodeProtocol.VLESS, node.protocol)
+        assertEquals("example.com", node.server)
+        assertEquals(443, node.port)
+        assertEquals("123e4567-e89b-12d3-a456-426614174000", node.uuid)
+        assertTrue(node.tls)
+        assertEquals("cdn.example.com", node.sni)
+        assertEquals("ws", node.network)
+        assertEquals("edge", node.name)
+    }
+
+    @Test fun parsesBase64ShadowsocksUri() {
+        val credentials = Base64.getEncoder().encodeToString("aes-128-gcm:secret".toByteArray())
+        val result = NodeUriParser.parse("ss://$credentials@example.com:8388#home")
+        assertTrue(result.isSuccess)
+        assertEquals(NodeProtocol.SHADOWSOCKS, result.getOrThrow().protocol)
+        assertEquals("aes-128-gcm", result.getOrThrow().cipher)
+        assertEquals("secret", result.getOrThrow().password)
+    }
+
+    @Test fun parsesVmessBase64Json() {
+        val json = """{"v":"2","ps":"vmess-home","add":"vmess.example.com","port":"443","id":"123e4567-e89b-12d3-a456-426614174000","aid":"0","net":"ws","tls":"tls"}"""
+        val encoded = Base64.getEncoder().withoutPadding().encodeToString(json.toByteArray())
+        val node = NodeUriParser.parse("vmess://$encoded").getOrThrow()
+        assertEquals(NodeProtocol.VMESS, node.protocol)
+        assertEquals("vmess.example.com", node.server)
+        assertEquals("ws", node.network)
+        assertTrue(node.tls)
+    }
+
+    @Test fun clashImportReportsUnsupportedAndMalformedEntries() {
+        val yaml = """
+            proxies:
+              - name: vless-a
+                type: vless
+                server: a.example.com
+                port: 443
+                uuid: 123e4567-e89b-12d3-a456-426614174000
+                tls: true
+              - name: old-ssr
+                type: ssr
+                server: b.example.com
+                port: 443
+              - name: broken
+                type: trojan
+                server: c.example.com
+        """.trimIndent()
+        val result = SubscriptionParser.parse(yaml)
+        assertEquals(SubscriptionFormat.CLASH_YAML, result.format)
+        assertEquals(1, result.parsedCount)
+        assertEquals(1, result.skippedCount)
+        assertEquals(1, result.failedCount)
+        assertEquals(3, result.totalEntries)
+        assertTrue(result.skipped.first().reason.contains("ssr"))
+    }
+
+    @Test fun parsesSingBoxJsonAndDoesNotTreatDirectAsNode() {
+        val json = """{"outbounds":[{"type":"vless","tag":"main","server":"sb.example.com","server_port":443,"uuid":"123e4567-e89b-12d3-a456-426614174000","tls":{"enabled":true,"server_name":"cdn.example.com"}},{"type":"direct","tag":"direct"}]}"""
+        val result = SubscriptionParser.parse(json)
+        assertEquals(SubscriptionFormat.SING_BOX_JSON, result.format)
+        assertEquals(1, result.parsedCount)
+        assertEquals(1, result.skippedCount)
+        assertEquals("cdn.example.com", result.nodes.single().sni)
+    }
+
+    @Test fun parsesSip008JsonArray() {
+        val json = """[{"server":"ss.example.com","server_port":8388,"method":"chacha20-ietf-poly1305","password":"secret","remarks":"office"}]"""
+        val result = SubscriptionParser.parse(json)
+        assertEquals(SubscriptionFormat.SIP008_JSON, result.format)
+        assertEquals(1, result.parsedCount)
+        assertEquals(NodeProtocol.SHADOWSOCKS, result.nodes.single().protocol)
+        assertEquals("office", result.nodes.single().name)
+    }
+
+    @Test fun parsesBase64EncodedUriSubscription() {
+        val source = "trojan://secret@trojan.example.com:443?sni=example.com#trojan-one\nvless://123e4567-e89b-12d3-a456-426614174000@vless.example.com:443#vless-two"
+        val encoded = Base64.getEncoder().withoutPadding().encodeToString(source.toByteArray())
+        val result = SubscriptionParser.parse(encoded)
+        assertEquals(SubscriptionFormat.V2RAY_BASE64, result.format)
+        assertEquals(2, result.parsedCount)
+        assertEquals(0, result.failedCount)
+    }
+
+    @Test fun emptyAndUnknownInputsAreReportedInsteadOfSilentlyDropped() {
+        val empty = SubscriptionParser.parse("  ")
+        assertEquals(1, empty.failedCount)
+        val unknown = SubscriptionParser.parse("not-a-proxy")
+        assertEquals(1, unknown.failedCount)
+        assertFalse(unknown.errors.isEmpty())
+    }
+}
