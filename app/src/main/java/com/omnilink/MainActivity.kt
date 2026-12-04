@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.omnilink.data.Node
 import com.omnilink.data.NodeProtocol
 import com.omnilink.data.NodeStore
-import com.omnilink.parser.NodeUriParser
+import com.omnilink.parser.SubscriptionParser
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -125,17 +125,15 @@ private fun OmniLinkApp(store: NodeStore) {
         ImportNodeDialog(
             onDismiss = { showImport = false },
             onImport = { raw ->
-                val parsed = raw.lineSequence().map(String::trim).filter(String::isNotBlank)
+                val result = SubscriptionParser.parse(raw)
                 var added = 0
-                val errors = mutableListOf<String>()
-                parsed.forEach { line ->
-                    val result = NodeUriParser.parse(line)
-                    result.onSuccess { node ->
-                        if (nodes.none { it.id == node.id }) { nodes.add(node); added++ }
-                    }.onFailure { errors.add(it.message ?: "格式错误") }
+                result.nodes.forEach { node ->
+                    if (nodes.none { it.id == node.id }) { nodes.add(node); added++ }
                 }
                 store.save(nodes)
-                message = if (errors.isEmpty()) "成功导入 $added 个节点" else "导入 $added 个，失败 ${errors.size} 个：${errors.first()}"
+                message = "识别格式：${result.format}；新增 ${added} 个，跳过 ${result.skippedCount} 个，失败 ${result.failedCount} 个" +
+                    (result.errors.firstOrNull()?.let { "；首个错误：${it.reason}" } ?: "") +
+                    (result.skipped.firstOrNull()?.let { "；跳过原因：${it.reason}" } ?: "")
                 showImport = false
             }
         )
@@ -162,7 +160,7 @@ private fun ImportNodeDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) 
         title = { Text("导入节点链接") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("支持单节点 URI，可一次粘贴多行。完整 Clash/sing-box 订阅文件导入将在独立模块实现。")
+                Text("支持 Clash/Mihomo YAML、sing-box JSON、SIP008、Base64 URI 订阅和多行节点链接。")
                 OutlinedTextField(value = text, onValueChange = { text = it },
                     label = { Text("粘贴分享链接") }, minLines = 4, maxLines = 8)
             }
@@ -205,7 +203,7 @@ private fun ManualNodeDialog(onDismiss: () -> Unit, onSave: (Node) -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 val port = portText.toIntOrNull()
-                if (server.isBlank() || port !in 1..65535) { error = "请填写有效的服务器地址和 1–65535 端口"; return@TextButton }
+                if (server.isBlank() || port == null || port !in 1..65535) { error = "请填写有效的服务器地址和 1–65535 端口"; return@TextButton }
                 val kind = NodeProtocol.valueOf(protocol)
                 val node = Node(
                     id = "${kind.name.lowercase()}-${server.lowercase()}-$port-${credential.hashCode()}",
