@@ -46,6 +46,19 @@ class SingBoxChainConfigBuilderTest {
         assertTrue(json.contains("\"final\":\"chain-hop-3-auto\""))
     }
 
+    @Test fun buildsMaximumFiveHopChainWithSequentialDetours() {
+        val nodes = (1..5).map { node("node-$it", "node-$it.example") }
+        val hops = (1..5).map { index ->
+            ChainHop("第 $index 跳", listOf("node-$index"))
+        }
+        val result = SingBoxChainConfigBuilder.build(nodes, ProxyChainProfile(hops = hops))
+        assertTrue(result is SingBoxBuildResult.Success)
+        val json = (result as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"final\":\"chain-hop-5-auto\""))
+        assertTrue(json.contains("\"detour\":\"chain-hop-4-auto\""))
+        assertTrue(json.contains("\"tag\":\"chain-hop-5-auto\""))
+    }
+
     @Test fun appliesCustomProbeUrlIntervalAndTolerance() {
         val nodes = listOf(node("a", "a.example"), node("b", "b.example"))
         val custom = profile(
