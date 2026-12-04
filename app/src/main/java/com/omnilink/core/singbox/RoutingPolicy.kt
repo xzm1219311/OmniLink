@@ -1,5 +1,10 @@
 package com.omnilink.core.singbox
 
+import java.net.IDN
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+
 enum class RoutingMode { GLOBAL_PROXY, RULE, GLOBAL_DIRECT }
 enum class RoutingAction { PROXY, DIRECT }
 enum class RoutingMatchType { DOMAIN, DOMAIN_SUFFIX, IP_CIDR, PACKAGE_NAME }
@@ -39,6 +44,11 @@ object SingBoxRoutingBuilder {
                 }
                 if (rule.matchType == RoutingMatchType.IP_CIDR) {
                     require(validCidr(value)) { "IP/CIDR 格式无效：$value" }
+                }
+                if (rule.matchType == RoutingMatchType.DOMAIN || rule.matchType == RoutingMatchType.DOMAIN_SUFFIX) {
+                    require(validDomain(value, rule.matchType == RoutingMatchType.DOMAIN_SUFFIX)) {
+                        "域名格式无效：$value"
+                    }
                 }
                 rules += mapOf(
                     field to listOf(value),
@@ -87,14 +97,30 @@ object SingBoxRoutingBuilder {
 
     private fun validCidr(value: String): Boolean {
         val parts = value.split("/")
-        if (parts.size !in 1..2) return false
+        if (parts.size !in 1..2 || parts.any(String::isBlank)) return false
         val address = parts[0]
-        if (address.contains(".")) {
-            val octets = address.split(".")
-            if (octets.size != 4 || octets.any { (it.toIntOrNull() ?: -1) !in 0..255 }) return false
-            return (parts.getOrNull(1)?.toIntOrNull() ?: 32) in 0..32
+        val parsed = runCatching { InetAddress.getByName(address) }.getOrNull() ?: return false
+        val hasPrefix = parts.size == 2
+        val prefix = parts.getOrNull(1)?.toIntOrNull()
+        if (hasPrefix && prefix == null) return false
+        return when (parsed) {
+            is Inet4Address -> !address.contains(':') && (prefix ?: 32) in 0..32
+            is Inet6Address -> address.contains(':') && (prefix ?: 128) in 0..128
+            else -> false
         }
-        if (!address.contains(":")) return false
-        return (parts.getOrNull(1)?.toIntOrNull() ?: 128) in 0..128
+    }
+
+    private fun validDomain(value: String, allowLeadingDot: Boolean): Boolean {
+        var domain = value.trim().removeSuffix(".")
+        if (allowLeadingDot && domain.startsWith(".")) domain = domain.removePrefix(".")
+        if (domain.isBlank() || domain.length > 253 || domain.any { it.isWhitespace() }) return false
+        if (domain.contains('/') || domain.contains(':') || domain.contains('*') || domain.contains('@')) return false
+        val ascii = runCatching { IDN.toASCII(domain, IDN.USE_STD3_ASCII_RULES) }.getOrNull() ?: return false
+        if (ascii.length > 253) return false
+        return ascii.split(".").all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
     }
 }

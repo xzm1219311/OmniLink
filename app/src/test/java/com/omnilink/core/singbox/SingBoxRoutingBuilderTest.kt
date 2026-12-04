@@ -54,6 +54,30 @@ class SingBoxRoutingBuilderTest {
         assertEquals(mapOf("protocol" to "dns", "action" to "hijack-dns"), rules.first())
     }
 
+    @Test fun invalidDomainAndIpv6CidrRulesAreRejected() {
+        val invalidValues = listOf(
+            RoutingRule(RoutingMatchType.DOMAIN, "bad domain", RoutingAction.DIRECT),
+            RoutingRule(RoutingMatchType.DOMAIN_SUFFIX, "https://example.com", RoutingAction.DIRECT),
+            RoutingRule(RoutingMatchType.IP_CIDR, "2001:::1/64", RoutingAction.DIRECT),
+            RoutingRule(RoutingMatchType.IP_CIDR, "2001:db8::1/129", RoutingAction.DIRECT)
+        )
+        invalidValues.forEach { rule ->
+            assertThrows(IllegalArgumentException::class.java) {
+                SingBoxRoutingBuilder.build(RoutingPolicy(customRules = listOf(rule)))
+            }
+        }
+    }
+
+    @Test fun acceptsValidIpv6AndInternationalizedDomainRules() {
+        val route = SingBoxRoutingBuilder.build(RoutingPolicy(customRules = listOf(
+            RoutingRule(RoutingMatchType.IP_CIDR, "2001:db8::/32", RoutingAction.PROXY),
+            RoutingRule(RoutingMatchType.DOMAIN_SUFFIX, "例子.测试", RoutingAction.DIRECT)
+        )))
+        val rules = route["rules"] as List<*>
+        assertTrue(rules.any { (it as Map<*, *>)["ip_cidr"] == listOf("2001:db8::/32") })
+        assertTrue(rules.any { (it as Map<*, *>)["domain_suffix"] == listOf("例子.测试") })
+    }
+
     @Test fun disabledRulesAreIgnored() {
         val rules = SingBoxRoutingBuilder.build(RoutingPolicy(customRules = listOf(
             RoutingRule(RoutingMatchType.DOMAIN, "ignored.example", RoutingAction.DIRECT, false)
