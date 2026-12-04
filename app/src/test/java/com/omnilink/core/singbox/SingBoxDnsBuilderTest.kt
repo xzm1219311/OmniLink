@@ -33,6 +33,11 @@ class SingBoxDnsBuilderTest {
         assertEquals("dns-direct", local["server"])
     }
 
+    @Test fun globalDirectModeUsesDirectDnsAsItsFinalResolver() {
+        val dns = SingBoxDnsBuilder.build("proxy", useProxyForDefault = false)
+        assertEquals("dns-direct", dns["final"])
+    }
+
     @Test fun singleNodeConfigCanUseDefaultDnsWithoutProbeRule() {
         val dns = SingBoxDnsBuilder.build("proxy")
         val rules = dns["rules"] as List<*>

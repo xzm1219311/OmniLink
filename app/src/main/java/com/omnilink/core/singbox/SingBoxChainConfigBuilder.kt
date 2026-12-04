@@ -58,7 +58,7 @@ object SingBoxChainConfigBuilder {
                 "stack" to "mixed"
             )),
             "outbounds" to outbounds,
-            "dns" to SingBoxDnsBuilder.build(finalTag, URI(profile.testUrl.trim()).host),
+            "dns" to SingBoxDnsBuilder.build(finalTag, URI(profile.testUrl.trim()).host, routingPolicy.mode != RoutingMode.GLOBAL_DIRECT),
             "route" to route
         )
         return SingBoxBuildResult.Success(SingBoxConfigBuilder.Json.encode(root))

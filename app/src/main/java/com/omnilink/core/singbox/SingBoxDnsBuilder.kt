@@ -2,7 +2,7 @@ package com.omnilink.core.singbox
 
 /** DNS split: node/probe and Chinese/local names resolve directly; other lookups use the active proxy chain. */
 object SingBoxDnsBuilder {
-    fun build(proxyOutboundTag: String, probeHost: String? = null): Map<String, Any?> {
+    fun build(proxyOutboundTag: String, probeHost: String? = null, useProxyForDefault: Boolean = true): Map<String, Any?> {
         val rules = mutableListOf<Map<String, Any?>>()
         probeHost?.takeIf(String::isNotBlank)?.let { host ->
             rules += mapOf(
@@ -34,7 +34,7 @@ object SingBoxDnsBuilder {
                 )
             ),
             "rules" to rules,
-            "final" to "dns-remote",
+            "final" to if (useProxyForDefault) "dns-remote" else "dns-direct",
             "strategy" to "prefer_ipv4"
         )
     }

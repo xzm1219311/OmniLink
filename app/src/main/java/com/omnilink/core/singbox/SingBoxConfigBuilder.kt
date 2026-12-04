@@ -34,7 +34,7 @@ object SingBoxConfigBuilder {
                 )
             ),
             "outbounds" to listOf(outbound, mapOf("type" to "direct", "tag" to "direct")),
-            "dns" to SingBoxDnsBuilder.build("proxy"),
+            "dns" to SingBoxDnsBuilder.build("proxy", useProxyForDefault = routingPolicy.mode != RoutingMode.GLOBAL_DIRECT),
             "route" to SingBoxRoutingBuilder.build(routingPolicy)
         )
         return SingBoxBuildResult.Success(Json.encode(root))

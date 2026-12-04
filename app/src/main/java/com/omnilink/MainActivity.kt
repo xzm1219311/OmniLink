@@ -38,9 +38,12 @@ import com.omnilink.core.singbox.ProxyChainProfile
 import com.omnilink.core.singbox.ChainHop
 import com.omnilink.data.ChainSelectionStore
 import com.omnilink.data.WallpaperStore
+import com.omnilink.data.RoutingPolicyStore
 import com.omnilink.data.WallpaperSettings
+import com.omnilink.core.singbox.RoutingPolicy
 import com.omnilink.ui.WallpaperScreen
 import com.omnilink.ui.WallpaperBackground
+import com.omnilink.ui.RoutingSettingsScreen
 import com.omnilink.core.CoreKind
 import com.omnilink.core.CoreStartResult
 import com.omnilink.vpn.OmniVpnService
@@ -51,12 +54,13 @@ class MainActivity : ComponentActivity() {
         val store = NodeStore(applicationContext)
         val chainStore = ChainSelectionStore(applicationContext)
         val wallpaperStore = WallpaperStore(applicationContext)
-        setContent { OmniLinkApp(store, chainStore, wallpaperStore) }
+        val routingStore = RoutingPolicyStore(applicationContext)
+        setContent { OmniLinkApp(store, chainStore, wallpaperStore, routingStore) }
     }
 }
 
 @Composable
-private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallpaperStore: WallpaperStore) {
+private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallpaperStore: WallpaperStore, routingStore: RoutingPolicyStore) {
     var selected by remember { mutableStateOf("首页") }
     val nodes = remember { mutableStateListOf<Node>().apply { addAll(store.load()) } }
     var showImport by remember { mutableStateOf(false) }
@@ -72,6 +76,11 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     val secondHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.second) } }
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
     var wallpaperSettings by remember { mutableStateOf(wallpaperStore.load()) }
+    var routingPolicy by remember { mutableStateOf(routingStore.load()) }
+    fun saveRoutingPolicy(next: RoutingPolicy) {
+        routingPolicy = next
+        routingStore.save(next)
+    }
     fun saveWallpaperSettings(next: WallpaperSettings) {
         wallpaperSettings = next
         wallpaperStore.save(next)
@@ -88,7 +97,8 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                 ProxyChainProfile(hops = listOf(
                     ChainHop("入口候选", firstHopIds.toList()),
                     ChainHop("出口候选", secondHopIds.toList())
-                ))
+                )),
+                routingPolicy = routingPolicy
             )
         } else {
             val node = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
@@ -96,7 +106,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                 vpnMessage = "请先导入或添加一个节点"
                 return
             }
-            SingBoxConfigBuilder.build(node)
+            SingBoxConfigBuilder.build(node, routingPolicy)
         }
         when (built) {
             is SingBoxBuildResult.Unsupported -> vpnMessage = built.reason
@@ -312,9 +322,10 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                     }
                 } else if (selected == "壁纸") {
                     item { WallpaperScreen(wallpaperSettings, ::saveWallpaperSettings) }
+                } else if (selected == "设置") {
+                    item { RoutingSettingsScreen(routingPolicy, ::saveRoutingPolicy) }
                 } else {
                     item { Text(selected, style = MaterialTheme.typography.titleLarge) }
-                    item { Text("设置功能将在后续阶段接入。") }
                 }
                 if (message != null) {
                     item { Text(message!!, color = MaterialTheme.colorScheme.error) }
