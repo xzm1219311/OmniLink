@@ -8,7 +8,7 @@ Android-first proxy client built with Kotlin, Jetpack Compose, and the sing-box 
 - **Node model and storage:** normalized node records, Android Keystore-backed encrypted persistence, manual entry, and node import.
 - **Subscription management:** encrypted HTTPS subscription profiles, manual refresh, source-owned node replacement, duplicate-safe merge, and WorkManager scheduled refresh (15-minute minimum interval, network-constrained). Subscription parsing supports Clash/Mihomo YAML, sing-box JSON, SIP008 JSON, Base64 URI lists, Base64-wrapped YAML/JSON, gzip responses, and bounded HTTP fetching. Parsing support does not mean every parsed protocol can be started.
 - **Outbound conversion:** conservative sing-box outbound generation for protocols with the required fields. Unsupported or incomplete protocols fail explicitly rather than generating guessed configs.
-- **Automatic proxy chains:** two-hop UI with multiple candidate nodes per hop; the chain builder supports 2–5 hops. Each hop uses sing-box `urltest`; later-hop candidates dial through the previous hop's selected group.
+- **Automatic proxy chains:** configurable 2–5-hop UI with up to 20 candidate nodes per hop; each hop uses sing-box `urltest`, and later-hop candidates dial through the previous hop's selected group. Probe URL, test interval, and switch tolerance are configurable and validated before config generation.
 - **Routing and DNS:** global proxy, rule routing, global direct, private-network bypass, China rule sets, custom domain/IP-CIDR/package rules, DNS hijacking, direct node/probe resolution, and proxy-routed remote DNS.
 - **Connection diagnostics:** in-app public exit-IP check using the current Android network route, with HTTPS endpoint fallback.
 - **Wallpaper library:** user-selected photos and videos, persistent document URI access, preview/removal, sequential or random rotation, configurable interval, video loop, mute control, and lifecycle-aware pause.
@@ -29,7 +29,7 @@ Physical-device acceptance is still required for:
 
 - Native ABI packaging currently targets `arm64-v8a`.
 - Parser coverage is broader than outbound conversion; some protocols are intentionally rejected until all required fields and runtime behavior are supported.
-- The chain screen currently exposes two hops, although the configuration builder validates up to five.
+- Multi-hop configuration is validated by the embedded sing-box library at startup; actual multi-hop traffic, live failover, and exit-IP behavior still require physical-device acceptance.
 - Background subscription refresh is best-effort: Android battery and background execution policies can delay WorkManager runs.
 - Wallpaper media remains in the Android document provider; OmniLink stores persisted URI grants rather than copying media into app storage.
 
