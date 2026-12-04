@@ -11,6 +11,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -34,6 +36,7 @@ import com.omnilink.data.Node
 import com.omnilink.data.NodeStore
 import com.omnilink.data.SubscriptionProfile
 import com.omnilink.data.SubscriptionStore
+import com.omnilink.data.WallpaperSettings
 import com.omnilink.subscription.SubscriptionRefreshResult
 import com.omnilink.subscription.SubscriptionUpdater
 import com.omnilink.subscription.SubscriptionNodeMerger
@@ -45,7 +48,9 @@ import java.util.UUID
 fun SubscriptionManagerScreen(
     subscriptionStore: SubscriptionStore,
     nodeStore: NodeStore,
-    onNodesUpdated: (List<Node>) -> Unit
+    onNodesUpdated: (List<Node>) -> Unit,
+    wallpaperSettings: WallpaperSettings,
+    onWallpaperChange: (WallpaperSettings) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -108,6 +113,37 @@ fun SubscriptionManagerScreen(
         Text("订阅管理", style = MaterialTheme.typography.titleLarge)
         Text("订阅地址使用 Android Keystore 加密保存。自动更新由系统后台任务执行，通常需要网络可用和省电策略允许。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("订阅页背景壁纸", style = MaterialTheme.typography.titleSmall)
+                if (wallpaperSettings.items.isEmpty()) {
+                    Text("尚未添加壁纸，请先到「壁纸」页面选择照片或视频。", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    val index = wallpaperSettings.selectedIndex.coerceIn(0, wallpaperSettings.items.lastIndex)
+                    val current = wallpaperSettings.items[index]
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            enabled = wallpaperSettings.items.size > 1,
+                            onClick = {
+                                val next = (index - 1 + wallpaperSettings.items.size) % wallpaperSettings.items.size
+                                onWallpaperChange(wallpaperSettings.copy(selectedIndex = next))
+                            }
+                        ) { Icon(Icons.Default.ChevronLeft, contentDescription = "上一张壁纸") }
+                        Column(Modifier.weight(1f)) {
+                            Text("第 ${index + 1} / ${wallpaperSettings.items.size} 项")
+                            Text(if (current.isVideo) "视频壁纸" else "照片壁纸", style = MaterialTheme.typography.bodySmall)
+                        }
+                        IconButton(
+                            enabled = wallpaperSettings.items.size > 1,
+                            onClick = {
+                                val next = (index + 1) % wallpaperSettings.items.size
+                                onWallpaperChange(wallpaperSettings.copy(selectedIndex = next))
+                            }
+                        ) { Icon(Icons.Default.ChevronRight, contentDescription = "下一张壁纸") }
+                    }
+                }
+            }
+        }
         profileStoreError?.let { Text("订阅存储保护：$it", color = MaterialTheme.colorScheme.error) }
         Button(onClick = {
             draftName = ""

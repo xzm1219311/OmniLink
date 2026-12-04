@@ -339,7 +339,12 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                         }
                     }
                 } else if (selected == "订阅") {
-                    item { SubscriptionManagerScreen(subscriptionStore, store, ::replaceNodes) }
+                    item {
+                        SubscriptionManagerScreen(
+                            subscriptionStore, store, ::replaceNodes,
+                            wallpaperSettings, ::saveWallpaperSettings
+                        )
+                    }
                 } else if (selected == "链路") {
                     item {
                         Text("链式代理 · 自动测速", style = MaterialTheme.typography.titleLarge)
