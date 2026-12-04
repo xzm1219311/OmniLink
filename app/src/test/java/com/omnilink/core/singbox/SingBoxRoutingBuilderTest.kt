@@ -76,7 +76,9 @@ class SingBoxRoutingBuilderTest {
         )))
         val rules = route["rules"] as List<*>
         assertTrue(rules.any { (it as Map<*, *>)["ip_cidr"] == listOf("2001:db8::/32") })
-        assertTrue(rules.any { (it as Map<*, *>)["domain_suffix"] == listOf("例子.测试") })
+        assertTrue(rules.any {
+            (it as Map<*, *>)["domain_suffix"] == listOf(java.net.IDN.toASCII("例子.测试").lowercase())
+        })
     }
 
     @Test fun disabledRulesAreIgnored() {

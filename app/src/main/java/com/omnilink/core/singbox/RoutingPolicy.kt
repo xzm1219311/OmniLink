@@ -45,13 +45,14 @@ object SingBoxRoutingBuilder {
                 if (rule.matchType == RoutingMatchType.IP_CIDR) {
                     require(validCidr(value)) { "IP/CIDR 格式无效：$value" }
                 }
-                if (rule.matchType == RoutingMatchType.DOMAIN || rule.matchType == RoutingMatchType.DOMAIN_SUFFIX) {
-                    require(validDomain(value, rule.matchType == RoutingMatchType.DOMAIN_SUFFIX)) {
-                        "域名格式无效：$value"
-                    }
+                val matchValue = when (rule.matchType) {
+                    RoutingMatchType.DOMAIN, RoutingMatchType.DOMAIN_SUFFIX ->
+                        domainToAscii(value, rule.matchType == RoutingMatchType.DOMAIN_SUFFIX)
+                            ?: throw IllegalArgumentException("域名格式无效：$value")
+                    else -> value
                 }
                 rules += mapOf(
-                    field to listOf(value),
+                    field to listOf(matchValue),
                     "action" to "route",
                     "outbound" to if (rule.action == RoutingAction.PROXY) proxyOutboundTag else "direct"
                 )
@@ -111,17 +112,19 @@ object SingBoxRoutingBuilder {
         return (prefix ?: 32) in 0..32
     }
 
-    private fun validDomain(value: String, allowLeadingDot: Boolean): Boolean {
+    private fun domainToAscii(value: String, allowLeadingDot: Boolean): String? {
         var domain = value.trim().removeSuffix(".")
         if (allowLeadingDot && domain.startsWith(".")) domain = domain.removePrefix(".")
-        if (domain.isBlank() || domain.length > 253 || domain.any { it.isWhitespace() }) return false
-        if (domain.contains('/') || domain.contains(':') || domain.contains('*') || domain.contains('@')) return false
-        val ascii = runCatching { IDN.toASCII(domain, IDN.USE_STD3_ASCII_RULES) }.getOrNull() ?: return false
-        if (ascii.length > 253) return false
-        return ascii.split(".").all { label ->
-            label.isNotEmpty() && label.length <= 63 &&
-                label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
-                label.all { it.isLetterOrDigit() || it == '-' }
-        }
+        if (domain.isBlank() || domain.length > 253 || domain.any { it.isWhitespace() }) return null
+        if (domain.contains('/') || domain.contains(':') || domain.contains('*') || domain.contains('@')) return null
+        val ascii = runCatching { IDN.toASCII(domain, IDN.USE_STD3_ASCII_RULES) }.getOrNull() ?: return null
+        if (ascii.length > 253) return null
+        val labels = ascii.split(".")
+        if (labels.any { label ->
+                label.isEmpty() || label.length > 63 ||
+                    !label.first().isLetterOrDigit() || !label.last().isLetterOrDigit() ||
+                    label.any { !it.isLetterOrDigit() && it != '-' }
+            }) return null
+        return ascii.lowercase()
     }
 }
