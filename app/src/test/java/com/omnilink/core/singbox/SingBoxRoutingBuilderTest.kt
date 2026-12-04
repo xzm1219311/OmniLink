@@ -1,0 +1,53 @@
+package com.omnilink.core.singbox
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SingBoxRoutingBuilderTest {
+    @Test fun ruleModeDefaultsToProxyAndRoutesChinaAndPrivateDirect() {
+        val route = SingBoxRoutingBuilder.build(RoutingPolicy())
+        assertEquals("proxy", route["final"])
+        val rules = route["rules"] as List<*>
+        assertTrue(rules.any { (it as Map<*, *>)["ip_is_private"] == true })
+        assertTrue(rules.any { (it as Map<*, *>)["rule_set"] == listOf("geoip-cn", "geosite-cn") })
+        assertEquals(2, (route["rule_set"] as List<*>).size)
+    }
+
+    @Test fun globalModesSetTheirFinalOutboundWithoutRuleSets() {
+        val proxy = SingBoxRoutingBuilder.build(RoutingPolicy(mode = RoutingMode.GLOBAL_PROXY))
+        val direct = SingBoxRoutingBuilder.build(RoutingPolicy(mode = RoutingMode.GLOBAL_DIRECT))
+        assertEquals("proxy", proxy["final"])
+        assertEquals("direct", direct["final"])
+        assertFalse(proxy.containsKey("rule_set"))
+        assertFalse(direct.containsKey("rules"))
+    }
+
+    @Test fun customRulesArePlacedBeforeDefaultRules() {
+        val rules = SingBoxRoutingBuilder.build(RoutingPolicy(customRules = listOf(
+            RoutingRule(RoutingMatchType.DOMAIN_SUFFIX, "example.com", RoutingAction.DIRECT),
+            RoutingRule(RoutingMatchType.PACKAGE_NAME, "com.example.app", RoutingAction.PROXY)
+        )))["rules"] as List<*>
+        assertEquals(listOf("example.com"), (rules[0] as Map<*, *>)["domain_suffix"])
+        assertEquals(listOf("com.example.app"), (rules[1] as Map<*, *>)["package_name"])
+    }
+
+    @Test fun invalidPackageAndCidrAreRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxRoutingBuilder.build(RoutingPolicy(customRules = listOf(
+                RoutingRule(RoutingMatchType.PACKAGE_NAME, "bad package", RoutingAction.DIRECT)
+            )))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxRoutingBuilder.build(RoutingPolicy(customRules = listOf(
+                RoutingRule(RoutingMatchType.IP_CIDR, "999.1.1.1/99", RoutingAction.DIRECT)
+            )))
+        }
+    }
+
+    @Test fun disabledRulesAreIgnored() {
+        val rules = SingBoxRoutingBuilder.build(RoutingPolicy(customRules = listOf(
+            RoutingRule(RoutingMatchType.DOMAIN, "ignored.example", RoutingAction.DIRECT, false)
+        )))["rules"] as List<*>
+        assertFalse(rules.any { (it as Map<*, *>)["domain"] != null })
+    }
+}

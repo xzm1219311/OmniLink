@@ -14,7 +14,7 @@ sealed interface SingBoxBuildResult {
  * are rejected rather than emitted as a config that looks valid but cannot connect.
  */
 object SingBoxConfigBuilder {
-    fun build(node: Node): SingBoxBuildResult {
+    fun build(node: Node, routingPolicy: RoutingPolicy = RoutingPolicy()): SingBoxBuildResult {
         val outbound = when (val result = buildOutbound(node)) {
             is OutboundResult.Ready -> result.value
             is OutboundResult.Unsupported -> return SingBoxBuildResult.Unsupported(result.reason)
@@ -34,7 +34,7 @@ object SingBoxConfigBuilder {
                 )
             ),
             "outbounds" to listOf(outbound, mapOf("type" to "direct", "tag" to "direct")),
-            "route" to mapOf("auto_detect_interface" to true, "final" to "proxy")
+            "route" to SingBoxRoutingBuilder.build(routingPolicy)
         )
         return SingBoxBuildResult.Success(Json.encode(root))
     }
