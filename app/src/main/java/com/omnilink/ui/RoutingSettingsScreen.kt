@@ -164,7 +164,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
 
     if (choosingApp) {
         AlertDialog(
-            onDismissRequest = { choosingApp = false },
+            onDismissRequest = { choosingApp = false; addingRule = true },
             title = { Text("选择已安装应用") },
             text = {
                 if (installedApps.isEmpty()) {
@@ -179,6 +179,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
                                     draftValue = app.packageName
                                     validationError = null
                                     choosingApp = false
+                                    addingRule = true
                                 }
                             )
                         }
@@ -186,7 +187,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
                 }
             },
             confirmButton = {
-                TextButton(onClick = { choosingApp = false }) { Text("关闭") }
+                TextButton(onClick = { choosingApp = false; addingRule = true }) { Text("返回规则") }
             }
         )
     }
@@ -222,7 +223,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (draftType == RoutingMatchType.PACKAGE_NAME) {
-                        TextButton(onClick = { choosingApp = true }) {
+                        TextButton(onClick = { addingRule = false; choosingApp = true }) {
                             Text("从已安装应用中选择")
                         }
                     }
