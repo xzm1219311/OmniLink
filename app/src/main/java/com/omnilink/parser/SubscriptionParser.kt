@@ -40,20 +40,27 @@ object SubscriptionParser {
         if (text.isBlank()) return result(SubscriptionFormat.UNKNOWN, emptyList(), emptyList(),
             listOf(issue(1, null, null, "订阅内容为空")), 0)
 
-        if (looksLikeStructured(text)) {
-            return runCatching { parseStructured(load(text)) }.getOrElse {
-                result(SubscriptionFormat.UNKNOWN, emptyList(), emptyList(),
-                    listOf(issue(1, null, null, "配置格式无法解析：${it.message ?: "未知错误"}")), 0)
-            }
-        }
+        if (looksLikeStructured(text)) return parseStructuredSafely(text)
 
+        // Many subscription providers Base64-wrap the entire Clash/Mihomo YAML or
+        // sing-box JSON document, not just a list of V2Ray URI lines.
         val decoded = NodeUriParser.decodeBase64(text)
-        if (decoded != null && decoded != text && looksLikeUriPayload(decoded)) {
-            val parsed = parseUriLines(decoded, SubscriptionFormat.V2RAY_BASE64)
-            if (parsed.parsedCount + parsed.failedCount + parsed.skippedCount > 0) return parsed
+        if (decoded != null && decoded != text && decoded.isNotBlank()) {
+            val decodedText = decoded.trim().removePrefix("\\uFEFF")
+            if (looksLikeStructured(decodedText)) return parseStructuredSafely(decodedText)
+            if (looksLikeUriPayload(decodedText)) {
+                val parsed = parseUriLines(decodedText, SubscriptionFormat.V2RAY_BASE64)
+                if (parsed.totalEntries > 0) return parsed
+            }
         }
         return parseUriLines(text, SubscriptionFormat.URI_LIST)
     }
+
+    private fun parseStructuredSafely(text: String): SubscriptionImportResult =
+        runCatching { parseStructured(load(text)) }.getOrElse {
+            result(SubscriptionFormat.UNKNOWN, emptyList(), emptyList(),
+                listOf(issue(1, null, null, "配置格式无法解析：${it.message ?: "未知错误"}")), 0)
+        }
 
     private fun looksLikeStructured(text: String): Boolean {
         if (text.startsWith("{") || text.startsWith("[")) return true

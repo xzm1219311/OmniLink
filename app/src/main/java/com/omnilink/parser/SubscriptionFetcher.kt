@@ -3,6 +3,7 @@ package com.omnilink.parser
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.GZIPInputStream
 import java.nio.charset.Charset
 
 /** Fetches remote subscription text before passing it to the offline format parser. */
@@ -28,6 +29,7 @@ object SubscriptionFetcher {
                 connection.requestMethod = "GET"
                 connection.setRequestProperty("User-Agent", "NekoBox/1.4.2")
                 connection.setRequestProperty("Accept", "application/yaml, application/json, text/plain, */*")
+                connection.setRequestProperty("Accept-Encoding", "gzip, identity")
                 connection.setRequestProperty("Cache-Control", "no-cache")
                 val status = connection.responseCode
                 if (status in 300..399) {
@@ -45,7 +47,9 @@ object SubscriptionFetcher {
                         ?.take(240).orEmpty()
                     "订阅服务器返回 HTTP $status${if (detail.isBlank()) "" else "：$detail"}"
                 }
-                val bytes = connection.inputStream.use(::readLimited)
+                val responseStream = connection.inputStream
+                val decodedStream = if (connection.contentEncoding.equals("gzip", ignoreCase = true)) GZIPInputStream(responseStream) else responseStream
+                val bytes = decodedStream.use(::readLimited)
                 check(bytes.isNotEmpty()) { "订阅服务器返回空内容" }
                 val charset = connection.contentType
                     ?.substringAfter("charset=", "")

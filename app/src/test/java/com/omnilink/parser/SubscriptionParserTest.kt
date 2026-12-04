@@ -124,4 +124,32 @@ class SubscriptionParserTest {
         assertEquals("node.example.com", result.nodes.single().server)
     }
 
+    @Test fun parsesBase64EncodedClashYamlSubscription() {
+        val yaml = """
+            mixed-port: 7890
+            proxies:
+              - name: wrapped-clash
+                type: trojan
+                server: wrapped.example.com
+                port: 443
+                password: secret
+                sni: cdn.example.com
+        """.trimIndent()
+        val encoded = Base64.getEncoder().withoutPadding().encodeToString(yaml.toByteArray())
+        val result = SubscriptionParser.parse(encoded)
+        assertEquals(SubscriptionFormat.CLASH_YAML, result.format)
+        assertEquals(1, result.parsedCount)
+        assertEquals("wrapped.example.com", result.nodes.single().server)
+        assertEquals("cdn.example.com", result.nodes.single().sni)
+    }
+
+    @Test fun parsesBase64EncodedSingBoxJsonSubscription() {
+        val json = """{"outbounds":[{"type":"trojan","tag":"wrapped","server":"wrapped-sb.example.com","server_port":443,"password":"secret","tls":{"enabled":true}}]}"""
+        val encoded = Base64.getEncoder().withoutPadding().encodeToString(json.toByteArray())
+        val result = SubscriptionParser.parse(encoded)
+        assertEquals(SubscriptionFormat.SING_BOX_JSON, result.format)
+        assertEquals(1, result.parsedCount)
+        assertEquals("wrapped-sb.example.com", result.nodes.single().server)
+    }
+
 }
