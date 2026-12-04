@@ -55,6 +55,14 @@ class SingBoxConfigBuilderTest {
         assertTrue(json.contains("\"password\":\"secret\""))
     }
 
+    @Test fun rejectsShadowsocksPluginsInsteadOfSilentlyDroppingThem() {
+        val result = SingBoxConfigBuilder.build(
+            node(NodeProtocol.SHADOWSOCKS, raw = mapOf("plugin" to "obfs-local"))
+        )
+        assertTrue(result is SingBoxBuildResult.Unsupported)
+        assertTrue((result as SingBoxBuildResult.Unsupported).reason.contains("插件"))
+    }
+
     @Test fun rejectsRealityWithoutPublicKey() {
         val result = SingBoxConfigBuilder.build(
             node(NodeProtocol.VLESS, raw = mapOf("security" to "reality"), tls = true, password = null)
