@@ -1,0 +1,73 @@
+package com.omnilink.core.singbox
+
+import com.omnilink.data.Node
+import com.omnilink.data.NodeProtocol
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+class SingBoxConfigBuilderTest {
+    private fun node(
+        protocol: NodeProtocol,
+        raw: Map<String, String> = emptyMap(),
+        tls: Boolean = false,
+        network: String? = null,
+        password: String? = "secret",
+        uuid: String? = "123e4567-e89b-12d3-a456-426614174000",
+        cipher: String? = "aes-128-gcm"
+    ) = Node(
+        id = "test", name = "test", protocol = protocol,
+        server = "edge.example.com", port = 443,
+        password = password, uuid = uuid, cipher = cipher,
+        tls = tls, sni = "cdn.example.com", network = network,
+        rawConfig = raw
+    )
+
+    @Test fun buildsVlessRealityWebsocketProfile() {
+        val result = SingBoxConfigBuilder.build(
+            node(
+                NodeProtocol.VLESS,
+                raw = mapOf("security" to "reality", "pbk" to "PUBLIC_KEY", "sid" to "abcd", "path" to "/ws", "host" to "cdn.example.com"),
+                tls = true,
+                network = "ws",
+                password = null
+            )
+        )
+        assertTrue(result is SingBoxBuildResult.Success)
+        val json = (result as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"type\":\"vless\""))
+        assertTrue(json.contains("\"public_key\":\"PUBLIC_KEY\""))
+        assertTrue(json.contains("\"short_id\":\"abcd\""))
+        assertTrue(json.contains("\"type\":\"ws\""))
+        assertTrue(json.contains("\"final\":\"proxy\""))
+    }
+
+    @Test fun buildsShadowsocksProfile() {
+        val result = SingBoxConfigBuilder.build(node(NodeProtocol.SHADOWSOCKS))
+        assertTrue(result is SingBoxBuildResult.Success)
+        val json = (result as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"type\":\"shadowsocks\""))
+        assertTrue(json.contains("\"method\":\"aes-128-gcm\""))
+        assertTrue(json.contains("\"password\":\"secret\""))
+    }
+
+    @Test fun rejectsRealityWithoutPublicKey() {
+        val result = SingBoxConfigBuilder.build(
+            node(NodeProtocol.VLESS, raw = mapOf("security" to "reality"), tls = true, password = null)
+        )
+        assertTrue(result is SingBoxBuildResult.Unsupported)
+        assertTrue((result as SingBoxBuildResult.Unsupported).reason.contains("Reality"))
+    }
+
+    @Test fun rejectsWireguardUntilPeerFieldsExist() {
+        val result = SingBoxConfigBuilder.build(node(NodeProtocol.WIREGUARD))
+        assertTrue(result is SingBoxBuildResult.Unsupported)
+        assertTrue((result as SingBoxBuildResult.Unsupported).reason.contains("WireGuard"))
+    }
+
+    @Test fun rejectsUnknownTransportRatherThanDroppingIt() {
+        val result = SingBoxConfigBuilder.build(node(NodeProtocol.VLESS, network = "xhttp", password = null))
+        assertTrue(result is SingBoxBuildResult.Unsupported)
+        assertTrue((result as SingBoxBuildResult.Unsupported).reason.contains("xhttp"))
+    }
+}
