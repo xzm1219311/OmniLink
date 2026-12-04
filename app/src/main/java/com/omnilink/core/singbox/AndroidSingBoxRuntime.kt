@@ -3,6 +3,7 @@ package com.omnilink.core.singbox
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.net.VpnService
 import com.omnilink.core.CoreStartResult
 import com.omnilink.vpn.OmniVpnService
 
@@ -11,6 +12,9 @@ class AndroidSingBoxRuntime(context: Context) : SingBoxRuntime {
     private val appContext = context.applicationContext
 
     override suspend fun start(config: String): CoreStartResult {
+        if (VpnService.prepare(appContext) != null) {
+            return CoreStartResult.Failed("尚未取得 Android VPN 授权")
+        }
         val validation = LibboxConfigValidator.validate(config)
         if (validation.isFailure) {
             return CoreStartResult.Failed(validation.exceptionOrNull()?.message ?: "sing-box 配置校验失败")
