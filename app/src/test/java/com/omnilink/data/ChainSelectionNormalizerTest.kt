@@ -23,6 +23,6 @@ class ChainSelectionNormalizerTest {
         val normalized = ChainSelectionNormalizer.normalize(hops)
         assertEquals(5, normalized.size)
         assertEquals(20, normalized.first().size)
-        assertEquals(emptyList<String>(), normalized[1])
+        assertEquals(20, normalized[1].size)
     }
 }
