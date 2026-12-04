@@ -93,7 +93,6 @@ class SubscriptionParserTest {
                 server: edge.example.com
                 port: 443
                 uuid: 123e4567-e89b-12d3-a456-426614174000
-                network: ws
                 tls: true
                 servername: cdn.example.com
                 client-fingerprint: chrome
