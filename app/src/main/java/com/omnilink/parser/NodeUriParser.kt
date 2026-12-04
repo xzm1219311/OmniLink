@@ -18,7 +18,6 @@ object NodeUriParser {
         val scheme = raw.substringBefore("://", "").lowercase()
         require(scheme.isNotBlank()) { "缺少协议 scheme" }
         require(scheme !in unsupported) { "内核/适配器暂不支持协议：$scheme" }
-
         if (scheme == "vmess") return parseVmess(raw)
         if (scheme == "ss") return parseShadowsocks(raw)
 
@@ -45,6 +44,7 @@ object NodeUriParser {
         val query = queryMap(uri.rawQuery)
         val userInfo = uri.rawUserInfo?.let(::decode)
         val fragment = uri.rawFragment?.let(::decode)?.takeIf(String::isNotBlank)
+        val credentialProtocols = setOf(NodeProtocol.SOCKS4, NodeProtocol.SOCKS5, NodeProtocol.HTTP, NodeProtocol.HTTPS)
         val tls = query["security"].equals("tls", true) ||
             query["security"].equals("reality", true) ||
             query["tls"].equals("true", true) ||
@@ -55,10 +55,13 @@ object NodeUriParser {
             protocol = protocol,
             server = host,
             port = port,
-            username = if (protocol in setOf(NodeProtocol.SOCKS4, NodeProtocol.SOCKS5, NodeProtocol.HTTP, NodeProtocol.HTTPS)) userInfo?.substringBefore(':') else null,
-            password = if (protocol in setOf(NodeProtocol.SOCKS4, NodeProtocol.SOCKS5, NodeProtocol.HTTP, NodeProtocol.HTTPS)) userInfo?.substringAfter(':', "")?.takeIf(String::isNotEmpty) else null,
+            username = if (protocol in credentialProtocols) userInfo?.substringBefore(':') else null,
+            password = when {
+                protocol in credentialProtocols -> userInfo?.substringAfter(':', "")?.takeIf(String::isNotEmpty)
+                protocol == NodeProtocol.VLESS || protocol == NodeProtocol.TUIC -> null
+                else -> userInfo
+            },
             uuid = if (protocol == NodeProtocol.VLESS || protocol == NodeProtocol.TUIC) userInfo else null,
-            password = if (protocol !in setOf(NodeProtocol.SOCKS4, NodeProtocol.SOCKS5, NodeProtocol.HTTP, NodeProtocol.HTTPS) && protocol != NodeProtocol.VLESS && protocol != NodeProtocol.TUIC) userInfo else if (protocol in setOf(NodeProtocol.SOCKS4, NodeProtocol.SOCKS5, NodeProtocol.HTTP, NodeProtocol.HTTPS)) userInfo?.substringAfter(':', "")?.takeIf(String::isNotEmpty) else null,
             network = query["type"] ?: query["network"],
             tls = tls,
             sni = query["sni"] ?: query["peer"],
@@ -88,9 +91,10 @@ object NodeUriParser {
         val host = endpoint.host ?: error("无法解析 Shadowsocks 服务器")
         val port = endpoint.port
         require(port in 1..65535) { "Shadowsocks 端口缺失或无效" }
+        val query = if ('?' in noFragment) queryMap(noFragment.substringAfter('?')) else emptyMap()
         return Node(stableId(NodeProtocol.SHADOWSOCKS, host, port, method), name ?: host,
             NodeProtocol.SHADOWSOCKS, host, port, password = secret, cipher = method,
-            rawUri = raw, rawConfig = queryMap(noFragment.substringAfter('?', null)))
+            rawUri = raw, rawConfig = query)
     }
 
     private fun parseVmess(raw: String): Node {
@@ -114,8 +118,7 @@ object NodeUriParser {
 
     private fun queryMap(raw: String?): Map<String, String> = raw?.split('&')
         ?.filter(String::isNotBlank)?.associate {
-            val key = decode(it.substringBefore('='))
-            key to decode(it.substringAfter('=', ""))
+            decode(it.substringBefore('=')) to decode(it.substringAfter('=', ""))
         } ?: emptyMap()
 
     private fun decode(value: String): String = runCatching {
