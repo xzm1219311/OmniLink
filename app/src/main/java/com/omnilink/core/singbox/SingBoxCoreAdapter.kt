@@ -13,7 +13,6 @@ import com.omnilink.data.Node
  * from config conversion so it can be integrated and tested without fake success states.
  */
 interface SingBoxRuntime {
-    suspend fun checkConfig(config: String): Result<Unit>
     suspend fun start(config: String): CoreStartResult
     suspend fun stop()
 }
@@ -37,7 +36,7 @@ class SingBoxCoreAdapter(
             is SingBoxBuildResult.Success -> built.json
             is SingBoxBuildResult.Unsupported -> return CoreValidation.Unsupported(built.reason)
         }
-        val checked = runtime.checkConfig(config)
+        val checked = LibboxConfigValidator.validate(config)
         return checked.fold(
             onSuccess = { CoreValidation.Supported },
             onFailure = { CoreValidation.Unsupported(it.message ?: "sing-box 配置校验失败") }
