@@ -7,10 +7,7 @@ enum class NodeProtocol {
     SSH, OPENCONNECT, SNELL, SHADOWTLS, UNKNOWN
 }
 
-/**
- * Normalized proxy endpoint. rawConfig preserves source-specific fields so later
- * core adapters can implement protocol details without losing import data.
- */
+/** Normalized endpoint. rawConfig retains source-specific options for core adapters. */
 data class Node(
     val id: String,
     val name: String,
