@@ -1,6 +1,8 @@
 package com.omnilink.parser
 
 import com.omnilink.data.NodeProtocol
+import com.omnilink.core.singbox.SingBoxBuildResult
+import com.omnilink.core.singbox.SingBoxConfigBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,6 +67,57 @@ class SubscriptionParserTest {
         assertEquals(1, result.failedCount)
         assertEquals(3, result.totalEntries)
         assertTrue(result.skipped.first().reason.contains("ssr"))
+    }
+
+    @Test fun clashProtocolTypeIsNotMistakenForTransport() {
+        val yaml = """
+            proxies:
+              - name: ss-home
+                type: ss
+                server: ss.example.com
+                port: 8388
+                cipher: aes-128-gcm
+                password: secret
+        """.trimIndent()
+        val node = SubscriptionParser.parse(yaml).nodes.single()
+        assertEquals(NodeProtocol.SHADOWSOCKS, node.protocol)
+        assertEquals(null, node.network)
+        assertTrue(SingBoxConfigBuilder.build(node) is SingBoxBuildResult.Success)
+    }
+
+    @Test fun mapsNestedClashWebsocketAndRealityOptions() {
+        val yaml = """
+            proxies:
+              - name: reality-ws
+                type: vless
+                server: edge.example.com
+                port: 443
+                uuid: 123e4567-e89b-12d3-a456-426614174000
+                network: ws
+                tls: true
+                servername: cdn.example.com
+                client-fingerprint: chrome
+                ws-opts:
+                  path: /connect
+                  headers:
+                    Host: ws.example.com
+                reality-opts:
+                  public-key: example-public-key
+                  short-id: abcd
+        """.trimIndent()
+        val result = SubscriptionParser.parse(yaml)
+        val node = result.nodes.single()
+        assertEquals("ws", node.network)
+        assertEquals("/connect", node.rawConfig["path"])
+        assertEquals("ws.example.com", node.rawConfig["host"])
+        assertEquals("example-public-key", node.rawConfig["pbk"])
+        assertEquals("abcd", node.rawConfig["sid"])
+        val built = SingBoxConfigBuilder.build(node)
+        assertTrue(built is SingBoxBuildResult.Success)
+        val json = (built as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"path\":\"/connect\""))
+        assertTrue(json.contains("\"Host\":\"ws.example.com\""))
+        assertTrue(json.contains("\"public_key\":\"example-public-key\""))
     }
 
     @Test fun parsesSingBoxJsonAndDoesNotTreatDirectAsNode() {
