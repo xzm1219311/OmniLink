@@ -46,7 +46,7 @@ object SubscriptionParser {
         // sing-box JSON document, not just a list of V2Ray URI lines.
         val decoded = NodeUriParser.decodeBase64(text)
         if (decoded != null && decoded != text && decoded.isNotBlank()) {
-            val decodedText = decoded.trim().removePrefix("\\uFEFF")
+            val decodedText = decoded.trim().removePrefix("\uFEFF")
             if (looksLikeStructured(decodedText)) return parseStructuredSafely(decodedText)
             if (looksLikeUriPayload(decodedText)) {
                 val parsed = parseUriLines(decodedText, SubscriptionFormat.V2RAY_BASE64)
