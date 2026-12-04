@@ -40,6 +40,10 @@ class SingBoxConfigBuilderTest {
         assertTrue(json.contains("\"short_id\":\"abcd\""))
         assertTrue(json.contains("\"type\":\"ws\""))
         assertTrue(json.contains("\"final\":\"proxy\""))
+        assertTrue(json.contains("\"tag\":\"dns-direct\""))
+        assertTrue(json.contains("\"tag\":\"dns-remote\""))
+        assertTrue(json.contains("\"default_domain_resolver\":\"dns-direct\""))
+        assertTrue(json.contains("\"action\":\"hijack-dns\""))
     }
 
     @Test fun buildsShadowsocksProfile() {

@@ -27,6 +27,9 @@ class SingBoxChainConfigBuilderTest {
         assertTrue(json.contains("\"detour\":\"chain-hop-1-auto\""))
         assertTrue(json.contains("\"final\":\"chain-hop-2-auto\""))
         assertTrue(json.contains("\"interrupt_exist_connections\":true"))
+        assertTrue(json.contains("\"tag\":\"dns-remote\""))
+        assertTrue(json.contains("\"detour\":\"chain-hop-2-auto\""))
+        assertTrue(json.contains("\"action\":\"hijack-dns\""))
     }
 
     @Test fun buildsThreeHopChainWithSequentialDetours() {
