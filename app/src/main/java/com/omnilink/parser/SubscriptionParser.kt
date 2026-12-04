@@ -212,6 +212,9 @@ object SubscriptionParser {
             raw["security"] = "reality"
         }
         reality?.text("short-id")?.let { raw["sid"] = it }
+        val obfs = map["obfs"] as? Map<*, *>
+        obfs?.text("type")?.let { raw["obfs"] = it }
+        obfs?.text("password")?.let { raw["obfs-password"] = it }
         return raw
     }
 
@@ -311,6 +314,9 @@ object SubscriptionParser {
             }
             reality.text("short_id")?.let { raw["sid"] = it }
         }
+        val obfs = map["obfs"] as? Map<*, *>
+        obfs?.text("type")?.let { raw["obfs"] = it }
+        obfs?.text("password")?.let { raw["obfs-password"] = it }
         return raw
     }
 
