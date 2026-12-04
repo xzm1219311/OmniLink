@@ -19,7 +19,7 @@ class ChainSelectionNormalizerTest {
 
     @Test fun limitsHopCountAndCandidatesPerHop() {
         val candidates = (1..25).map { "node-$it" }
-        val hops = (1..7).map { candidates }
+        val hops = (1..7).map { hop -> (1..25).map { "hop-$hop-node-$it" } }
         val normalized = ChainSelectionNormalizer.normalize(hops)
         assertEquals(5, normalized.size)
         assertEquals(20, normalized.first().size)
