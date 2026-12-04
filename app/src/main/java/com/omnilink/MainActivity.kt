@@ -36,6 +36,10 @@ import com.omnilink.core.singbox.SingBoxChainConfigBuilder
 import com.omnilink.core.singbox.ProxyChainProfile
 import com.omnilink.core.singbox.ChainHop
 import com.omnilink.data.ChainSelectionStore
+import com.omnilink.data.WallpaperStore
+import com.omnilink.data.WallpaperSettings
+import com.omnilink.ui.WallpaperScreen
+import com.omnilink.ui.WallpaperBackground
 import com.omnilink.core.CoreKind
 import com.omnilink.core.CoreStartResult
 import com.omnilink.vpn.OmniVpnService
@@ -45,12 +49,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val store = NodeStore(applicationContext)
         val chainStore = ChainSelectionStore(applicationContext)
-        setContent { OmniLinkApp(store, chainStore) }
+        val wallpaperStore = WallpaperStore(applicationContext)
+        setContent { OmniLinkApp(store, chainStore, wallpaperStore) }
     }
 }
 
 @Composable
-private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
+private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallpaperStore: WallpaperStore) {
     var selected by remember { mutableStateOf("首页") }
     val nodes = remember { mutableStateListOf<Node>().apply { addAll(store.load()) } }
     var showImport by remember { mutableStateOf(false) }
@@ -65,6 +70,11 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
     val firstHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.first) } }
     val secondHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.second) } }
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
+    var wallpaperSettings by remember { mutableStateOf(wallpaperStore.load()) }
+    fun saveWallpaperSettings(next: WallpaperSettings) {
+        wallpaperSettings = next
+        wallpaperStore.save(next)
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val selectedNode = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
@@ -129,9 +139,9 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
     }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
-        Scaffold(bottomBar = {
+        Scaffold(containerColor = androidx.compose.ui.graphics.Color.Transparent, bottomBar = {
             NavigationBar {
-                listOf("首页", "节点", "链路", "设置").forEach { item ->
+                listOf("首页", "节点", "链路", "壁纸", "设置").forEach { item ->
                     NavigationBarItem(
                         selected = selected == item,
                         onClick = { selected = item },
@@ -139,6 +149,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
                             Icon(when (item) {
                                 "节点" -> Icons.Default.Dns
                                 "链路" -> Icons.Default.AccountTree
+                                "壁纸" -> Icons.Default.Wallpaper
                                 "设置" -> Icons.Default.Settings
                                 else -> Icons.Default.Home
                             }, contentDescription = item)
@@ -148,10 +159,17 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
                 }
             }
         }) { padding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Box(Modifier.fillMaxSize()) {
+                if (selected == "首页" && wallpaperSettings.items.isNotEmpty()) {
+                    WallpaperBackground(wallpaperSettings, Modifier.fillMaxSize())
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f)))
+                } else {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 item {
                     Text("OmniLink", style = MaterialTheme.typography.headlineLarge)
                     Text("Android 代理客户端 · 核心功能开发阶段",
@@ -291,12 +309,15 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
                         Text("当前候选：第一跳 ${firstHopIds.size} 个，第二跳 ${secondHopIds.size} 个")
                         Text("测速地址：Google 204；默认每 3 分钟复测，切换容差 50ms。", style = MaterialTheme.typography.bodySmall)
                     }
+                } else if (selected == "壁纸") {
+                    item { WallpaperScreen(wallpaperSettings, ::saveWallpaperSettings) }
                 } else {
                     item { Text(selected, style = MaterialTheme.typography.titleLarge) }
                     item { Text("设置功能将在后续阶段接入。") }
                 }
                 if (message != null) {
                     item { Text(message!!, color = MaterialTheme.colorScheme.error) }
+                }
                 }
             }
         }
