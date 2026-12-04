@@ -32,6 +32,8 @@ import com.omnilink.parser.SubscriptionParser
 import com.omnilink.parser.SubscriptionFetcher
 import com.omnilink.core.singbox.SingBoxBuildResult
 import com.omnilink.core.singbox.SingBoxConfigBuilder
+import com.omnilink.core.CoreKind
+import com.omnilink.core.CoreStartResult
 import com.omnilink.vpn.OmniVpnService
 
 class MainActivity : ComponentActivity() {
@@ -66,13 +68,18 @@ private fun OmniLinkApp(store: NodeStore) {
         when (val built = SingBoxConfigBuilder.build(node)) {
             is SingBoxBuildResult.Unsupported -> vpnMessage = built.reason
             is SingBoxBuildResult.Success -> {
-                val intent = Intent(context, OmniVpnService::class.java)
-                    .putExtra(OmniVpnService.EXTRA_CONFIG, built.json)
-                try {
-                    context.startForegroundService(intent)
-                    vpnMessage = "已提交启动请求，正在初始化 sing-box"
-                } catch (e: Exception) {
-                    vpnMessage = e.message ?: "无法启动 VPN 服务"
+                scope.launch {
+                    val registry = (context.applicationContext as OmniLinkApplication).coreAdapters
+                    val adapter = registry.get(CoreKind.SING_BOX)
+                    if (adapter == null) {
+                        vpnMessage = "sing-box 核心尚未注册"
+                        return@launch
+                    }
+                    when (val result = adapter.start(built.json)) {
+                        CoreStartResult.Starting -> vpnMessage = "已提交启动请求，正在初始化 sing-box"
+                        CoreStartResult.Started -> vpnMessage = "sing-box 已启动"
+                        is CoreStartResult.Failed -> vpnMessage = result.reason
+                    }
                 }
             }
         }
