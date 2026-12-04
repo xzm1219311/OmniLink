@@ -32,10 +32,16 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val STATE_STARTED = "started"
         const val STATE_STOPPED = "stopped"
         const val STATE_ERROR = "error"
+        @Volatile var lastState: String = STATE_STOPPED
+            private set
+        @Volatile var lastMessage: String? = null
+            private set
         private const val CHANNEL_ID = "omnilink_vpn"
         private const val NOTIFICATION_ID = 4102
 
         fun publish(context: android.content.Context, state: String, message: String? = null) {
+            lastState = state
+            lastMessage = message
             context.sendBroadcast(Intent(ACTION_STATE).setPackage(context.packageName).apply {
                 putExtra(EXTRA_STATE, state)
                 putExtra(EXTRA_MESSAGE, message)
@@ -54,6 +60,8 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun onCreate() {
         super.onCreate()
+        lastState = STATE_STOPPED
+        lastMessage = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "OmniLink VPN", NotificationManager.IMPORTANCE_LOW)
@@ -130,7 +138,8 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         commandServer = null
         closeTun()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        publish(this, STATE_STOPPED, message)
+        // Keep startup failures visible; onDestroy follows stopSelf after STATE_ERROR.
+        if (lastState != STATE_ERROR) publish(this, STATE_STOPPED, message)
         stopping = false
     }
 
