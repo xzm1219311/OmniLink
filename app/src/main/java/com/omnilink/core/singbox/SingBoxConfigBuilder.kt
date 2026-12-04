@@ -167,13 +167,13 @@ object SingBoxConfigBuilder {
     }
 
     private fun unsupportedTransportReason(node: Node): String? {
-        val network = (node.network ?: node.rawConfig["type"])?.lowercase() ?: return null
+        val network = (node.network ?: node.rawConfig["network"])?.lowercase() ?: return null
         return if (network in setOf("tcp", "raw", "none", "ws", "websocket", "grpc", "httpupgrade")) null
         else "暂不支持 sing-box 传输类型：$network"
     }
 
     private fun transport(node: Node): Map<String, Any?>? {
-        val network = (node.network ?: node.rawConfig["type"])?.lowercase() ?: return null
+        val network = (node.network ?: node.rawConfig["network"])?.lowercase() ?: return null
         return when (network) {
             "ws", "websocket" -> {
                 val headers = linkedMapOf<String, String>()
