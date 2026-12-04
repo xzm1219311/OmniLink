@@ -1,6 +1,7 @@
 package com.omnilink.core.singbox
 
 import com.omnilink.data.Node
+import java.net.URI
 
 /** Builds a multi-hop chain. Each hop is a urltest group; later hops dial through the prior selected group. */
 object SingBoxChainConfigBuilder {
@@ -57,7 +58,7 @@ object SingBoxChainConfigBuilder {
                 "stack" to "mixed"
             )),
             "outbounds" to outbounds,
-            "dns" to SingBoxDnsBuilder.build(finalTag),
+            "dns" to SingBoxDnsBuilder.build(finalTag, URI(profile.testUrl.trim()).host),
             "route" to route
         )
         return SingBoxBuildResult.Success(SingBoxConfigBuilder.Json.encode(root))

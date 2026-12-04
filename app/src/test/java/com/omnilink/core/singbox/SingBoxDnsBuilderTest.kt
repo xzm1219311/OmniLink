@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SingBoxDnsBuilderTest {
     @Test fun routesRemoteDnsThroughTheSelectedProxyChain() {
-        val dns = SingBoxDnsBuilder.build("chain-hop-2-auto")
+        val dns = SingBoxDnsBuilder.build("chain-hop-2-auto", "probe.example")
         val servers = dns["servers"] as List<*>
         val direct = servers[0] as Map<*, *>
         val remote = servers[1] as Map<*, *>
@@ -19,13 +19,24 @@ class SingBoxDnsBuilderTest {
         assertEquals("prefer_ipv4", dns["strategy"])
     }
 
-    @Test fun resolvesProbeAndLocalDomainsDirectlyToAvoidUrltestBootstrapLoop() {
-        val dns = SingBoxDnsBuilder.build("chain-hop-2-auto")
+    @Test fun resolvesOnlyProbeAndLocalDomainsDirectlyToAvoidUrltestBootstrapLoop() {
+        val dns = SingBoxDnsBuilder.build("chain-hop-2-auto", "probe.example")
         val rules = dns["rules"] as List<*>
-        val rule = rules.single() as Map<*, *>
-        val suffixes = rule["domain_suffix"] as List<*>
-        assertTrue(".gstatic.com" in suffixes)
+        val probe = rules[0] as Map<*, *>
+        val local = rules[1] as Map<*, *>
+        assertEquals(listOf("probe.example"), probe["domain"])
+        assertEquals("dns-direct", probe["server"])
+        val suffixes = local["domain_suffix"] as List<*>
         assertTrue(".cn" in suffixes)
-        assertEquals("dns-direct", rule["server"])
+        assertTrue(".lan" in suffixes)
+        assertTrue(".local" in suffixes)
+        assertEquals("dns-direct", local["server"])
+    }
+
+    @Test fun singleNodeConfigCanUseDefaultDnsWithoutProbeRule() {
+        val dns = SingBoxDnsBuilder.build("proxy")
+        val rules = dns["rules"] as List<*>
+        assertEquals(1, rules.size)
+        assertEquals("dns-direct", (rules.single() as Map<*, *>)["server"])
     }
 }
