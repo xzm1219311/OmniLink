@@ -75,7 +75,7 @@ object SubscriptionParser {
             .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("//") }.toList()
         lines.forEachIndexed { index, line ->
             val scheme = line.substringBefore("://", "").lowercase().ifBlank { null }
-            if (scheme in unsupported) {
+            if (scheme != null && scheme in unsupported) {
                 skipped += issue(index + 1, line.substringAfter('#', "").ifBlank { null }, scheme,
                     "协议 $scheme 当前没有可用内核适配器，已明确跳过")
             } else {
