@@ -5,11 +5,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.system.OsConstants
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.nekohasekai.libbox.*
+import java.net.Inet6Address
+import java.net.NetworkInterface as JavaNetworkInterface
 
 /** Android VPN owner and sing-box CommandServer bridge. */
 class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
@@ -158,7 +163,44 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         throw UnsupportedOperationException("Connection owner lookup is not enabled")
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
-    override fun getInterfaces(): NetworkInterfaceIterator = EmptyNetworkInterfaces()
+    override fun getInterfaces(): NetworkInterfaceIterator {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val javaInterfaces = JavaNetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+        val result = manager.allNetworks.mapNotNull { network ->
+            val properties = manager.getLinkProperties(network) ?: return@mapNotNull null
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val javaInterface = javaInterfaces.firstOrNull { it.name == properties.interfaceName } ?: return@mapNotNull null
+            io.nekohasekai.libbox.NetworkInterface().apply {
+                name = javaInterface.name
+                index = javaInterface.index
+                mtu = runCatching { javaInterface.mtu }.getOrDefault(1500)
+                addresses = StringArray(javaInterface.interfaceAddresses.map { address ->
+                    "${address.address.hostAddress}/${address.networkPrefixLength}"
+                }.iterator())
+                dnsServer = StringArray(properties.dnsServers.mapNotNull { it.hostAddress }.iterator())
+                gateway = StringArray(properties.routes.filter { it.destination.prefixLength == 0 }
+                    .mapNotNull { it.gateway?.hostAddress }.iterator())
+                dnsSearchDomain = StringArray(properties.domains?.split(Regex("[,\\s]+"))
+                    ?.filter { it.isNotBlank() }.orEmpty().iterator())
+                type = when {
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
+                    else -> Libbox.InterfaceTypeOther
+                }
+                metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                flags = if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+                } else 0
+                if (javaInterface.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
+                if (javaInterface.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
+                if (runCatching { javaInterface.supportsMulticast() }.getOrDefault(false)) {
+                    flags = flags or OsConstants.IFF_MULTICAST
+                }
+            }
+        }
+        return NetworkInterfaceArray(result.iterator())
+    }
     override fun underNetworkExtension(): Boolean = false
     override fun includeAllNetworks(): Boolean = false
     override fun clearDNSCache() = Unit
@@ -180,8 +222,14 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         throw UnsupportedOperationException("User lookup is unavailable")
     override fun registerMyInterface(name: String?) = Unit
 
-    private class EmptyNetworkInterfaces : NetworkInterfaceIterator {
-        override fun hasNext(): Boolean = false
-        override fun next(): io.nekohasekai.libbox.NetworkInterface = throw NoSuchElementException()
+    private class NetworkInterfaceArray(private val iterator: Iterator<io.nekohasekai.libbox.NetworkInterface>) : NetworkInterfaceIterator {
+        override fun hasNext(): Boolean = iterator.hasNext()
+        override fun next(): io.nekohasekai.libbox.NetworkInterface = iterator.next()
+    }
+
+    private class StringArray(private val iterator: Iterator<String>) : StringIterator {
+        override fun len(): Int = 0
+        override fun hasNext(): Boolean = iterator.hasNext()
+        override fun next(): String = iterator.next()
     }
 }
