@@ -36,31 +36,25 @@ object SubscriptionUpdater {
             }
 
             val nodeStore = NodeStore(context)
-            val existing = nodeStore.load()
-            val retained = existing.filterNot { it.rawConfig[SOURCE_KEY] == profile.id }
-            val occupiedIds = retained.mapTo(mutableSetOf()) { it.id }
-            val imported = parsed.nodes
-                .distinctBy { it.id }
-                .filterNot { it.id in occupiedIds }
-                .map { node -> node.copy(rawConfig = node.rawConfig + (SOURCE_KEY to profile.id)) }
-
-            if (imported.isEmpty()) {
+            val merged = SubscriptionNodeMerger.merge(nodeStore.load(), parsed.nodes, profile.id)
+            if (merged.ownedCount == 0) {
                 return@withContext SubscriptionRefreshResult.Failure(
                     "订阅节点均已存在于其他来源；未改动现有节点"
                 )
             }
 
-            nodeStore.save(retained + imported)
+            nodeStore.save(merged.nodes)
+            val changedCount = merged.addedCount + merged.claimedCount
             val updated = profile.copy(
                 lastUpdatedAt = System.currentTimeMillis(),
-                lastStatus = "更新成功：${imported.size} 个节点；跳过 ${parsed.skippedCount}；错误 ${parsed.failedCount}",
-                lastNodeCount = imported.size
+                lastStatus = "更新成功：管理 ${merged.ownedCount} 个节点；新增 ${merged.addedCount}；跳过 ${parsed.skippedCount}；错误 ${parsed.failedCount}",
+                lastNodeCount = merged.ownedCount
             )
             SubscriptionStore(context).update(updated)
-            SubscriptionRefreshResult.Success(updated, imported.size, parsed.skippedCount, parsed.failedCount)
+            SubscriptionRefreshResult.Success(updated, changedCount, parsed.skippedCount, parsed.failedCount)
         }
 
     fun markFailure(context: Context, profile: SubscriptionProfile, reason: String) {
-        SubscriptionStore(context).update(profile.copy(lastStatus = "更新失败：$reason"))
+        SubscriptionStore(context).update(profile.copy(lastUpdatedAt = System.currentTimeMillis(), lastStatus = "更新失败：$reason"))
     }
 }

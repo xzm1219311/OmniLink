@@ -62,17 +62,23 @@ fun SubscriptionManagerScreen(
     fun refresh(profile: SubscriptionProfile) {
         scope.launch {
             busyIds = busyIds + profile.id
-            when (val result = SubscriptionUpdater.refresh(context, profile)) {
-                is SubscriptionRefreshResult.Success -> {
-                    profiles = subscriptionStore.load()
-                    onNodesUpdated(nodeStore.load())
+            try {
+                when (val result = SubscriptionUpdater.refresh(context, profile)) {
+                    is SubscriptionRefreshResult.Success -> {
+                        profiles = subscriptionStore.load()
+                        onNodesUpdated(nodeStore.load())
+                    }
+                    is SubscriptionRefreshResult.Failure -> {
+                        SubscriptionUpdater.markFailure(context, profile, result.reason)
+                        profiles = subscriptionStore.load()
+                    }
                 }
-                is SubscriptionRefreshResult.Failure -> {
-                    SubscriptionUpdater.markFailure(context, profile, result.reason)
-                    profiles = subscriptionStore.load()
-                }
+            } catch (error: Exception) {
+                SubscriptionUpdater.markFailure(context, profile, error.message ?: "更新异常")
+                profiles = subscriptionStore.load()
+            } finally {
+                busyIds = busyIds - profile.id
             }
-            busyIds = busyIds - profile.id
         }
     }
 
@@ -111,6 +117,9 @@ fun SubscriptionManagerScreen(
                                 }
                                 TextButton(onClick = {
                                     saveProfiles(profiles.filterNot { it.id == profile.id })
+                                    val detached = SubscriptionNodeMerger.detach(nodeStore.load(), profile.id)
+                                    nodeStore.save(detached)
+                                    onNodesUpdated(detached)
                                 }) {
                                     Icon(Icons.Default.Delete, contentDescription = null)
                                     Text("移除订阅")
