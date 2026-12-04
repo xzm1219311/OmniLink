@@ -269,10 +269,10 @@ object SingBoxConfigBuilder {
             null -> "null"
             is String -> quote(value)
             is Number, is Boolean -> value.toString()
-            is Map<*, *> -> value.entries.joinToString(prefix = "{", postfix = "}") {
+            is Map<*, *> -> value.entries.joinToString(separator = ",", prefix = "{", postfix = "}") {
                 quote(it.key.toString()) + ":" + encode(it.value)
             }
-            is Iterable<*> -> value.joinToString(prefix = "[", postfix = "]") { encode(it) }
+            is Iterable<*> -> value.joinToString(separator = ",", prefix = "[", postfix = "]") { encode(it) }
             else -> quote(value.toString())
         }
 
