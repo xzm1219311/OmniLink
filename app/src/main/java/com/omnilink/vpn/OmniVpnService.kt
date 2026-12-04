@@ -13,7 +13,6 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.nekohasekai.libbox.*
-import java.net.Inet6Address
 import java.net.NetworkInterface as JavaNetworkInterface
 
 /** Android VPN owner and sing-box CommandServer bridge. */
@@ -38,7 +37,8 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-    private var commandServer: CommandServer? = null
+    @Volatile private var commandServer: CommandServer? = null
+    @Volatile private var stopRequested = false
     private var tunInterface: ParcelFileDescriptor? = null
     private var stopping = false
 
@@ -59,15 +59,26 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             return START_NOT_STICKY
         }
         if (commandServer != null) return START_NOT_STICKY
+        stopRequested = false
         startForeground(NOTIFICATION_ID, notification("正在启动代理"))
         publish(this, STATE_STARTING)
         Thread {
             try {
                 Libbox.checkConfig(config)
+                if (stopRequested) return@Thread
                 val server = CommandServer(this, this)
-                server.start()
                 commandServer = server
+                server.start()
+                if (stopRequested) {
+                    runCatching { server.close() }
+                    return@Thread
+                }
                 server.startOrReloadService(config, OverrideOptions())
+                if (stopRequested) {
+                    runCatching { server.closeService() }
+                    runCatching { server.close() }
+                    return@Thread
+                }
                 publish(this, STATE_STARTED)
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("代理已启动"))
             } catch (e: Exception) {
@@ -99,6 +110,7 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun stopCore(message: String) {
         if (stopping) return
         stopping = true
+        stopRequested = true
         runCatching { commandServer?.closeService() }
         runCatching { commandServer?.close() }
         commandServer = null
@@ -180,8 +192,6 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 dnsServer = StringArray(properties.dnsServers.mapNotNull { it.hostAddress }.iterator())
                 gateway = StringArray(properties.routes.filter { it.destination.prefixLength == 0 }
                     .mapNotNull { it.gateway?.hostAddress }.iterator())
-                dnsSearchDomain = StringArray(properties.domains?.split(Regex("[,\\s]+"))
-                    ?.filter { it.isNotBlank() }.orEmpty().iterator())
                 type = when {
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
