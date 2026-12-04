@@ -36,7 +36,23 @@ object SubscriptionUpdater {
             }
 
             val nodeStore = NodeStore(context)
-            val merged = SubscriptionNodeMerger.merge(nodeStore.load(), parsed.nodes, profile.id)
+            val existingNodes = nodeStore.load()
+            val previousOwnedCount = existingNodes.count {
+                it.rawConfig[SOURCE_KEY] == profile.id
+            }
+            val unsupportedSkippedCount = parsed.skipped.count {
+                it.reason.startsWith("协议 ")
+            }
+            if (SubscriptionRefreshPolicy.shouldPreserveExisting(
+                    previousOwnedCount = previousOwnedCount,
+                    failedCount = parsed.failedCount,
+                    unsupportedSkippedCount = unsupportedSkippedCount
+                )) {
+                return@withContext SubscriptionRefreshResult.Failure(
+                    "订阅解析不完整：错误 ${parsed.failedCount}，不支持协议 ${unsupportedSkippedCount}；已保留上次的 ${previousOwnedCount} 个节点"
+                )
+            }
+            val merged = SubscriptionNodeMerger.merge(existingNodes, parsed.nodes, profile.id)
             if (merged.ownedCount == 0) {
                 return@withContext SubscriptionRefreshResult.Failure(
                     "订阅节点均已存在于其他来源；未改动现有节点"
@@ -57,4 +73,13 @@ object SubscriptionUpdater {
     fun markFailure(context: Context, profile: SubscriptionProfile, reason: String) {
         SubscriptionStore(context).update(profile.copy(lastUpdatedAt = System.currentTimeMillis(), lastStatus = "更新失败：$reason"))
     }
+}
+/** Prevents a partial refresh from deleting previously working nodes. */
+internal object SubscriptionRefreshPolicy {
+    fun shouldPreserveExisting(
+        previousOwnedCount: Int,
+        failedCount: Int,
+        unsupportedSkippedCount: Int
+    ): Boolean =
+        previousOwnedCount > 0 && (failedCount > 0 || unsupportedSkippedCount > 0)
 }
