@@ -128,6 +128,24 @@ class SubscriptionParserTest {
         assertEquals("cdn.example.com", result.nodes.single().sni)
     }
 
+    @Test fun mapsNestedSingBoxRealityUtlsAndWebsocketTransport() {
+        val json = """{"outbounds":[{"type":"vless","tag":"reality-ws","server":"edge.example.com","server_port":443,"uuid":"123e4567-e89b-12d3-a456-426614174000","flow":"xtls-rprx-vision","transport":{"type":"ws","path":"/connect","headers":{"Host":"ws.example.com"}},"tls":{"enabled":true,"server_name":"cdn.example.com","utls":{"enabled":true,"fingerprint":"chrome"},"reality":{"enabled":true,"public_key":"example-public-key","short_id":"abcd"}}}]}"""
+        val result = SubscriptionParser.parse(json)
+        val node = result.nodes.single()
+        assertEquals("ws", node.network)
+        assertEquals("chrome", node.fingerprint)
+        assertEquals("/connect", node.rawConfig["path"])
+        assertEquals("ws.example.com", node.rawConfig["host"])
+        assertEquals("example-public-key", node.rawConfig["pbk"])
+        assertEquals("abcd", node.rawConfig["sid"])
+        val built = SingBoxConfigBuilder.build(node)
+        assertTrue(built is SingBoxBuildResult.Success)
+        val config = (built as SingBoxBuildResult.Success).json
+        assertTrue(config.contains("\"fingerprint\":\"chrome\""))
+        assertTrue(config.contains("\"public_key\":\"example-public-key\""))
+        assertTrue(config.contains("\"path\":\"/connect\""))
+    }
+
     @Test fun parsesSip008JsonArray() {
         val json = """[{"server":"ss.example.com","server_port":8388,"method":"chacha20-ietf-poly1305","password":"secret","remarks":"office"}]"""
         val result = SubscriptionParser.parse(json)
