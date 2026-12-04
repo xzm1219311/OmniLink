@@ -59,7 +59,8 @@ class SingBoxRoutingBuilderTest {
             RoutingRule(RoutingMatchType.DOMAIN, "bad domain", RoutingAction.DIRECT),
             RoutingRule(RoutingMatchType.DOMAIN_SUFFIX, "https://example.com", RoutingAction.DIRECT),
             RoutingRule(RoutingMatchType.IP_CIDR, "2001:::1/64", RoutingAction.DIRECT),
-            RoutingRule(RoutingMatchType.IP_CIDR, "2001:db8::1/129", RoutingAction.DIRECT)
+            RoutingRule(RoutingMatchType.IP_CIDR, "2001:db8::1/129", RoutingAction.DIRECT),
+            RoutingRule(RoutingMatchType.IP_CIDR, "localhost", RoutingAction.DIRECT)
         )
         invalidValues.forEach { rule ->
             assertThrows(IllegalArgumentException::class.java) {

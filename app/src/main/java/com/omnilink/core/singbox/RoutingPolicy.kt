@@ -99,15 +99,16 @@ object SingBoxRoutingBuilder {
         val parts = value.split("/")
         if (parts.size !in 1..2 || parts.any(String::isBlank)) return false
         val address = parts[0]
-        val parsed = runCatching { InetAddress.getByName(address) }.getOrNull() ?: return false
-        val hasPrefix = parts.size == 2
         val prefix = parts.getOrNull(1)?.toIntOrNull()
-        if (hasPrefix && prefix == null) return false
-        return when (parsed) {
-            is Inet4Address -> !address.contains(':') && (prefix ?: 32) in 0..32
-            is Inet6Address -> address.contains(':') && (prefix ?: 128) in 0..128
-            else -> false
+        if (parts.size == 2 && prefix == null) return false
+        if (address.contains(':')) {
+            if (!address.matches(Regex("[0-9a-fA-F:.]+"))) return false
+            val parsed = runCatching { InetAddress.getByName(address) }.getOrNull()
+            return parsed is Inet6Address && (prefix ?: 128) in 0..128
         }
+        val octets = address.split(".")
+        if (octets.size != 4 || octets.any { (it.toIntOrNull() ?: -1) !in 0..255 }) return false
+        return (prefix ?: 32) in 0..32
     }
 
     private fun validDomain(value: String, allowLeadingDot: Boolean): Boolean {
