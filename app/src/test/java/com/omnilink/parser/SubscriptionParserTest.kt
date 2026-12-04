@@ -43,6 +43,38 @@ class SubscriptionParserTest {
         assertTrue(node.tls)
     }
 
+    @Test fun parsesStringAlterIdAsIntegerFromClashYaml() {
+        val yaml = """
+            proxies:
+              - name: vmess-string-aid
+                type: vmess
+                server: vmess.example.com
+                port: 443
+                uuid: 123e4567-e89b-12d3-a456-426614174000
+                alterId: "16"
+        """.trimIndent()
+        val result = SubscriptionParser.parse(yaml)
+        assertEquals(16, result.nodes.single().alterId)
+        val built = SingBoxConfigBuilder.build(result.nodes.single())
+        assertTrue(built is SingBoxBuildResult.Success)
+        assertTrue((built as SingBoxBuildResult.Success).json.contains("\\"alter_id\\":16"))
+    }
+
+    @Test fun rejectsMalformedAlterIdInsteadOfSilentlyDroppingIt() {
+        val yaml = """
+            proxies:
+              - name: vmess-bad-aid
+                type: vmess
+                server: vmess.example.com
+                port: 443
+                uuid: 123e4567-e89b-12d3-a456-426614174000
+                alterId: "1.5"
+        """.trimIndent()
+        val result = SubscriptionParser.parse(yaml)
+        assertEquals(0, result.parsedCount)
+        assertTrue(result.errors.single().reason.contains("alterId"))
+    }
+
     @Test fun sstpEntriesAreReportedAsUnsupportedInsteadOfSilentlyDropped() {
         val result = SubscriptionParser.parse(
             "sstp://vpn.example.com:443#VPN-Gate\nss://YWVzLTEyOC1nY206cGFzcw==@proxy.example.com:8388#working"
