@@ -57,7 +57,7 @@ class SubscriptionParserTest {
         assertEquals(16, result.nodes.single().alterId)
         val built = SingBoxConfigBuilder.build(result.nodes.single())
         assertTrue(built is SingBoxBuildResult.Success)
-        assertTrue((built as SingBoxBuildResult.Success).json.contains("\\"alter_id\\":16"))
+        assertTrue((built as SingBoxBuildResult.Success).json.contains("\"alter_id\":16"))
     }
 
     @Test fun rejectsMalformedAlterIdInsteadOfSilentlyDroppingIt() {
