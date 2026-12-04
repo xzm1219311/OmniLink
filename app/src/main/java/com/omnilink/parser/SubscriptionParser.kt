@@ -55,10 +55,14 @@ object SubscriptionParser {
         return parseUriLines(text, SubscriptionFormat.URI_LIST)
     }
 
-    private fun looksLikeStructured(text: String): Boolean =
-        text.startsWith("{") || text.startsWith("[") ||
-            text.startsWith("proxies:") || text.startsWith("outbounds:") ||
-            text.startsWith("---")
+    private fun looksLikeStructured(text: String): Boolean {
+        if (text.startsWith("{") || text.startsWith("[")) return true
+        return text.lineSequence().take(80).any { line ->
+            val candidate = line.trimStart()
+            candidate.startsWith("proxies:") || candidate.startsWith("outbounds:") ||
+                candidate.startsWith("proxy-providers:") || candidate.startsWith("proxy-groups:")
+        }
+    }
 
     private fun looksLikeUriPayload(text: String): Boolean =
         text.lineSequence().any { line ->
