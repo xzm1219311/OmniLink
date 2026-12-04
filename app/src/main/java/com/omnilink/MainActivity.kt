@@ -93,16 +93,21 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         wallpaperSettings = next
         wallpaperStore.save(next)
     }
+    fun replaceNodes(updated: List<Node>) {
+        nodes.clear()
+        nodes.addAll(updated)
+        val validIds = updated.mapTo(mutableSetOf()) { it.id }
+        firstHopIds.retainAll(validIds)
+        secondHopIds.retainAll(validIds)
+        chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
+        if (selectedNodeId !in validIds) selectedNodeId = updated.firstOrNull()?.id
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val latestNodes = store.load()
-                nodes.clear()
-                nodes.addAll(latestNodes)
-            }
+            if (event == Lifecycle.Event.ON_RESUME) replaceNodes(store.load())
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -280,10 +285,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                         }
                     }
                 } else if (selected == "订阅") {
-                    item { SubscriptionManagerScreen(subscriptionStore, store) { updated ->
-                        nodes.clear()
-                        nodes.addAll(updated)
-                    } }
+                    item { SubscriptionManagerScreen(subscriptionStore, store, ::replaceNodes) }
                 } else if (selected == "链路") {
                     item {
                         Text("链式代理 · 自动测速", style = MaterialTheme.typography.titleLarge)
