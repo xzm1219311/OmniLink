@@ -19,7 +19,7 @@ data class RoutingPolicy(
 )
 
 object SingBoxRoutingBuilder {
-    fun build(policy: RoutingPolicy): Map<String, Any?> {
+    fun build(policy: RoutingPolicy, proxyOutboundTag: String = "proxy"): Map<String, Any?> {
         val rules = mutableListOf<Map<String, Any?>>()
         if (policy.mode == RoutingMode.RULE) {
             policy.customRules.filter { it.enabled }.forEach { rule ->
@@ -42,7 +42,7 @@ object SingBoxRoutingBuilder {
                 rules += mapOf(
                     field to listOf(value),
                     "action" to "route",
-                    "outbound" to if (rule.action == RoutingAction.PROXY) "proxy" else "direct"
+                    "outbound" to if (rule.action == RoutingAction.PROXY) proxyOutboundTag else "direct"
                 )
             }
             if (policy.bypassPrivateNetworks) {
@@ -77,7 +77,7 @@ object SingBoxRoutingBuilder {
             if (ruleSets.isNotEmpty()) put("rule_set", ruleSets)
             if (rules.isNotEmpty()) put("rules", rules)
             put("final", when (policy.mode) {
-                RoutingMode.GLOBAL_PROXY, RoutingMode.RULE -> "proxy"
+                RoutingMode.GLOBAL_PROXY, RoutingMode.RULE -> proxyOutboundTag
                 RoutingMode.GLOBAL_DIRECT -> "direct"
             })
         }

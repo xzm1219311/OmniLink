@@ -39,14 +39,14 @@ object SingBoxConfigBuilder {
         return SingBoxBuildResult.Success(Json.encode(root))
     }
 
-    private sealed interface OutboundResult {
+    internal sealed interface OutboundResult {
         data class Ready(val value: Map<String, Any?>) : OutboundResult
         data class Unsupported(val reason: String) : OutboundResult
     }
 
-    private fun buildOutbound(node: Node): OutboundResult {
+    internal fun buildOutbound(node: Node, tag: String = "proxy"): OutboundResult {
         val common = linkedMapOf<String, Any?>(
-            "tag" to "proxy",
+            "tag" to tag,
             "server" to node.server,
             "server_port" to node.port
         )
@@ -193,7 +193,7 @@ object SingBoxConfigBuilder {
         }
     }
 
-    private object Json {
+    internal object Json {
         fun encode(value: Any?): String = when (value) {
             null -> "null"
             is String -> quote(value)
