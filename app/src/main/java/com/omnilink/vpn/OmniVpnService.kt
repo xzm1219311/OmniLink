@@ -18,6 +18,7 @@ import android.util.Log
 import io.nekohasekai.libbox.*
 import java.net.NetworkInterface as JavaNetworkInterface
 import java.net.InetSocketAddress
+import java.net.InetAddress
 
 /** Android VPN owner and sing-box CommandServer bridge. */
 class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
@@ -183,22 +184,22 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val ipv4Routes = options.inet4RouteAddress
                 if (ipv4Routes.hasNext()) {
-                    while (ipv4Routes.hasNext()) builder.addRoute(IpPrefix(ipv4Routes.next()))
+                    while (ipv4Routes.hasNext()) builder.addRoute(toAndroidIpPrefix(ipv4Routes.next()))
                 } else if (options.inet4Address.hasNext()) {
                     builder.addRoute("0.0.0.0", 0)
                 }
 
                 val ipv6Routes = options.inet6RouteAddress
                 if (ipv6Routes.hasNext()) {
-                    while (ipv6Routes.hasNext()) builder.addRoute(IpPrefix(ipv6Routes.next()))
+                    while (ipv6Routes.hasNext()) builder.addRoute(toAndroidIpPrefix(ipv6Routes.next()))
                 } else if (options.inet6Address.hasNext()) {
                     builder.addRoute("::", 0)
                 }
 
                 val ipv4Excludes = options.inet4RouteExcludeAddress
-                while (ipv4Excludes.hasNext()) builder.excludeRoute(IpPrefix(ipv4Excludes.next()))
+                while (ipv4Excludes.hasNext()) builder.excludeRoute(toAndroidIpPrefix(ipv4Excludes.next()))
                 val ipv6Excludes = options.inet6RouteExcludeAddress
-                while (ipv6Excludes.hasNext()) builder.excludeRoute(IpPrefix(ipv6Excludes.next()))
+                while (ipv6Excludes.hasNext()) builder.excludeRoute(toAndroidIpPrefix(ipv6Excludes.next()))
             } else {
                 val ipv4Routes = options.inet4RouteRange
                 while (ipv4Routes.hasNext()) {
@@ -364,6 +365,9 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun lookupUser(username: String?): PlatformUser =
         throw UnsupportedOperationException("User lookup is unavailable")
     override fun registerMyInterface(name: String?) = Unit
+
+    private fun toAndroidIpPrefix(route: RoutePrefix): IpPrefix =
+        IpPrefix(InetAddress.getByName(route.address()), route.prefix())
 
     private class NetworkInterfaceArray(private val iterator: Iterator<io.nekohasekai.libbox.NetworkInterface>) : NetworkInterfaceIterator {
         override fun hasNext(): Boolean = iterator.hasNext()
