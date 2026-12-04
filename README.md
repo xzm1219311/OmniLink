@@ -1,41 +1,46 @@
 # OmniLink
 
-Android-first independent multi-core proxy client.
+Android-first proxy client built with Kotlin, Jetpack Compose, and the sing-box Android binding.
 
-## Phase 1 foundation
-- Kotlin + Jetpack Compose app shell
-- Dashboard and navigation
-- Node domain model
-- Conservative URI parser entry point
-- Core adapter contract
-- Chain graph model and validation
-- Single Android VpnService scaffold
-- Unit tests and GitHub Actions build workflow
+## Implemented modules
 
-## Important limitations
-This is an engineering foundation, not yet a working proxy client. No proxy core is bundled and no traffic is routed. VPN service is lifecycle scaffold only. Subscription fetching, production protocol parsing, DNS, routing, and cross-core chaining are future milestones.
+- **Android VPN runtime:** one app-owned `VpnService`, sing-box `libbox 1.14.7` adapter, TUN setup, default-network monitoring, connection-owner lookup, route include/exclude handling, and foreground lifecycle.
+- **Node model and storage:** normalized node records, Android Keystore-backed encrypted persistence, manual entry, and node import.
+- **Subscription import:** Clash/Mihomo YAML, sing-box JSON, SIP008 JSON, Base64 URI lists, Base64-wrapped YAML/JSON, gzip responses, and bounded HTTP fetching. Parsing support does not mean every parsed protocol can be started.
+- **Outbound conversion:** conservative sing-box outbound generation for protocols with the required fields. Unsupported or incomplete protocols fail explicitly rather than generating guessed configs.
+- **Automatic proxy chains:** two-hop UI with multiple candidate nodes per hop; the chain builder supports 2–5 hops. Each hop uses sing-box `urltest`; later-hop candidates dial through the previous hop's selected group.
+- **Routing and DNS:** global proxy, rule routing, global direct, private-network bypass, China rule sets, custom domain/IP-CIDR/package rules, DNS hijacking, direct node/probe resolution, and proxy-routed remote DNS.
+- **Wallpaper library:** user-selected photos and videos, persistent document URI access, preview/removal, sequential or random rotation, configurable interval, video loop, mute control, and lifecycle-aware pause.
+
+## Verification status
+
+GitHub Actions runs unit tests and builds an ARM64 debug APK. A successful CI run verifies compilation and unit tests only; it does **not** prove real-device traffic forwarding, multi-hop exit IP, DNS leak behavior, failover under live network loss, or video playback on every device.
+
+Physical-device acceptance is still required for:
+- Single-node TCP/UDP traffic and DNS resolution.
+- Two-hop chain traffic, selected candidate failover, and external exit IP.
+- Network handover and recovery.
+- Subscription compatibility against real-world providers.
+- Photo/video URI persistence, playback, rotation, and battery behavior.
+
+## Current limitations
+
+- Native ABI packaging currently targets `arm64-v8a`.
+- Parser coverage is broader than outbound conversion; some protocols are intentionally rejected until all required fields and runtime behavior are supported.
+- The chain screen currently exposes two hops, although the configuration builder validates up to five.
+- Subscription URL import is implemented; a full subscription manager with source ownership and scheduled refresh is not yet complete.
+- Wallpaper media remains in the Android document provider; OmniLink stores persisted URI grants rather than copying media into app storage.
 
 ## Build
-Open in Android Studio with JDK 17, sync Gradle, then build the debug variant.
 
-## Architecture rules
-1. One VpnService owns the system VPN interface.
-2. Core adapters must not create competing VPN sessions.
-3. A protocol is supported only after parser, startup, traffic, shutdown, and regression tests pass.
-4. Unsupported chain paths must fail validation explicitly.
-5. Third-party binaries require license review, notices, ABI coverage, and reproducible build documentation before bundling.
+Open the project in Android Studio with JDK 17, sync Gradle, and build the `debug` variant.
 
-Application source license: Apache-2.0. Third-party components retain their own licenses.
+CI command:
 
+```bash
+gradle --no-daemon clean testDebugUnitTest assembleDebug
+```
 
-## Subscription parser module (Phase 2)
+## Licensing
 
-The first parser milestone is implemented in `app/src/main/java/com/omnilink/parser`:
-
-- Input formats: Clash YAML, mihomo-flavoured YAML (with a conservative detector), sing-box JSON, SIP008 JSON, V2Ray Base64 URI lists, and plain URI lists.
-- URI adapters: SS (including Base64 credentials), VMess, VLESS, Trojan, Hysteria, Hysteria2, TUIC, SOCKS4/5, HTTP(S), WireGuard, SSH, AnyTLS, and ShadowTLS.
-- Import reports distinguish parsed nodes, explicitly skipped protocols, and malformed entries. SSR, Snell, Mieru, SSTP, OpenVPN, and OpenConnect are not silently discarded.
-- Source-specific fields are retained in `Node.rawConfig`; this milestone does not claim that every protocol is ready to connect.
-- Parser tests cover representative URI, YAML, JSON, Base64, unsupported-protocol, and malformed-input cases.
-
-The parser consumes subscription text supplied by a caller. HTTP fetching, persistence, complete mihomo extension semantics, and core-specific outbound conversion remain separate milestones.
+OmniLink application source is licensed under Apache-2.0. The bundled Android sing-box binding is GPL-3.0-or-later; distribution of builds must comply with the binding's license and notices. Other third-party dependencies retain their respective licenses.
