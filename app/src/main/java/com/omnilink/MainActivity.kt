@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -34,6 +36,7 @@ import com.omnilink.data.NodeProtocol
 import com.omnilink.data.NodeStore
 import com.omnilink.parser.SubscriptionParser
 import com.omnilink.parser.SubscriptionFetcher
+import com.omnilink.parser.SubscriptionImportResult
 import com.omnilink.core.singbox.SingBoxBuildResult
 import com.omnilink.core.singbox.SingBoxConfigBuilder
 import com.omnilink.core.singbox.SingBoxChainConfigBuilder
@@ -77,6 +80,8 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     var showImport by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var importReport by remember { mutableStateOf<SubscriptionImportResult?>(null) }
+    var showImportReport by remember { mutableStateOf(false) }
     var vpnPermissionStatus by remember { mutableStateOf("尚未请求系统 VPN 授权") }
     var vpnState by remember { mutableStateOf(OmniVpnService.lastState) }
     var vpnMessage by remember { mutableStateOf(OmniVpnService.lastMessage) }
@@ -469,6 +474,13 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                 if (message != null) {
                     item { Text(message!!, color = MaterialTheme.colorScheme.error) }
                 }
+                if (importReport != null) {
+                    item {
+                        TextButton(onClick = { showImportReport = true }) {
+                            Text("查看完整导入报告")
+                        }
+                    }
+                }
                 }
             }
         }
@@ -491,6 +503,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                         content.map(SubscriptionParser::parse)
                     }
                     result.onSuccess { parsed ->
+                        importReport = parsed
                         var added = 0
                         val newNodes = parsed.nodes.filterNot { candidate -> nodes.any { it.id == candidate.id } }
                         added = newNodes.size
@@ -512,6 +525,45 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                 }
             }
         )
+    }
+
+    if (showImportReport) {
+        val report = importReport
+        if (report != null) {
+            AlertDialog(
+                onDismissRequest = { showImportReport = false },
+                title = { Text("导入结果详情") },
+                text = {
+                    Column(
+                        Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("格式：${report.format} · 总条目：${report.totalEntries}")
+                        Text("成功：${report.parsedCount} · 跳过：${report.skippedCount} · 失败：${report.failedCount}")
+                        if (report.skipped.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text("已明确跳过（${report.skippedCount}）", style = MaterialTheme.typography.titleSmall)
+                            report.skipped.forEach { issue ->
+                                Text("#${issue.index} · ${issue.name ?: "未命名"} · ${issue.protocol ?: "未知协议"}\n${issue.reason}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (report.errors.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text("解析失败（${report.failedCount}）", style = MaterialTheme.typography.titleSmall)
+                            report.errors.forEach { issue ->
+                                Text("#${issue.index} · ${issue.name ?: "未命名"} · ${issue.protocol ?: "未知协议"}\n${issue.reason}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (report.skipped.isEmpty() && report.errors.isEmpty()) {
+                            Text("所有条目均已成功解析。")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showImportReport = false }) { Text("关闭") }
+                }
+            )
+        }
     }
 
     if (showManual) {
