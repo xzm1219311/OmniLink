@@ -30,15 +30,8 @@ class ChainSelectionStore(context: Context) {
             }.getOrElse { legacyHops() }
         } else legacyHops()
 
-        val normalized = loaded.take(MAX_HOPS).ifEmpty { listOf(emptyList(), emptyList()) }
-        val seen = mutableSetOf<String>()
-        val filtered = normalized.map { candidates ->
-            candidates.filter { id ->
-                (validNodeIds == null || id in validNodeIds) && seen.add(id)
-            }.take(MAX_CANDIDATES_PER_HOP)
-        }.toMutableList()
-        while (filtered.size < 2) filtered += emptyList()
-        val saved = Saved(filtered, prefs.getBoolean(KEY_ENABLED, false))
+        val normalized = ChainSelectionNormalizer.normalize(loaded, validNodeIds)
+        val saved = Saved(normalized, prefs.getBoolean(KEY_ENABLED, false))
         if (saved.hops != loaded) save(saved.hops, saved.enabled)
         return saved
     }
