@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -13,23 +14,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.omnilink.data.Node
 import com.omnilink.data.NodeProtocol
+import com.omnilink.data.NodeStore
+import com.omnilink.parser.NodeUriParser
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { OmniLinkApp() }
+        val store = NodeStore(applicationContext)
+        setContent { OmniLinkApp(store) }
     }
 }
 
 @Composable
-private fun OmniLinkApp() {
+private fun OmniLinkApp(store: NodeStore) {
     var selected by remember { mutableStateOf("首页") }
-    val nodes = remember {
-        listOf(
-            Node("demo-vless", "示例 VLESS 节点", NodeProtocol.VLESS, "未配置", 0),
-            Node("demo-socks", "示例 SOCKS5 节点", NodeProtocol.SOCKS5, "未配置", 0)
-        )
-    }
+    val nodes = remember { mutableStateListOf<Node>().apply { addAll(store.load()) } }
+    var showImport by remember { mutableStateOf(false) }
+    var showManual by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
     MaterialTheme(colorScheme = darkColorScheme()) {
         Scaffold(bottomBar = {
             NavigationBar {
@@ -52,58 +55,168 @@ private fun OmniLinkApp() {
         }) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
                     Text("OmniLink", style = MaterialTheme.typography.headlineLarge)
-                    Text("全能代理 · Android", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Android 代理客户端 · 核心功能开发阶段",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                item {
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                            Text("连接状态", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(8.dp))
-                            Text("尚未连接", style = MaterialTheme.typography.headlineMedium)
-                            Spacer(Modifier.height(12.dp))
-                            Button(onClick = { }) {
-                                Icon(Icons.Default.PowerSettingsNew, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("连接功能开发中")
+                if (selected == "首页") {
+                    item {
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                                Text("连接状态", style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.height(8.dp))
+                                Text("尚未连接", style = MaterialTheme.typography.headlineMedium)
+                                Text("当前版本尚未集成真实代理内核，暂不能转发网络流量。",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
-                }
-                item { Text(if (selected == "首页") "功能概览" else selected, style = MaterialTheme.typography.titleLarge) }
-                item { FeatureCard("多内核架构", "统一适配接口，逐步接入 sing-box、Xray、Mihomo") }
-                item { FeatureCard("跨协议链式代理", "图形化构建多跳链路；每一跳都需要单独验证") }
-                item { FeatureCard("节点与订阅", "节点模型和解析入口已建立，订阅管理将在后续阶段实现") }
-                item {
-                    Text("节点模型预览", style = MaterialTheme.typography.titleMedium)
-                    nodes.forEach { node ->
-                        ListItem(
-                            headlineContent = { Text(node.name) },
-                            supportingContent = { Text("${node.protocol.name} · ${node.status}") },
-                            leadingContent = { Icon(Icons.Default.Dns, contentDescription = null) }
-                        )
+                    item { Text("节点数量：${nodes.size}", style = MaterialTheme.typography.titleLarge) }
+                    item { Button(onClick = { selected = "节点" }) { Text("管理节点") } }
+                } else if (selected == "节点") {
+                    item {
+                        Text("节点管理", style = MaterialTheme.typography.titleLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { showImport = true }) {
+                                Icon(Icons.Default.ContentPaste, contentDescription = null)
+                                Spacer(Modifier.width(6.dp)); Text("导入链接")
+                            }
+                            OutlinedButton(onClick = { showManual = true }) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(Modifier.width(6.dp)); Text("手动添加")
+                            }
+                        }
                     }
+                    if (nodes.isEmpty()) {
+                        item { Text("暂无节点。可以粘贴分享链接导入，或手动填写服务器信息。") }
+                    } else {
+                        items(nodes, key = { it.id }) { node ->
+                            Card {
+                                ListItem(
+                                    headlineContent = { Text(node.name) },
+                                    supportingContent = { Text("${node.protocol.name} · ${node.server}:${node.port} · ${node.status}") },
+                                    leadingContent = { Icon(Icons.Default.Dns, contentDescription = null) },
+                                    trailingContent = {
+                                        IconButton(onClick = {
+                                            nodes.remove(node)
+                                            store.save(nodes)
+                                        }) { Icon(Icons.Default.Delete, contentDescription = "删除节点") }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    item { Text(selected, style = MaterialTheme.typography.titleLarge) }
+                    item { Text(if (selected == "链路") "链式代理将在内核适配完成后接入。" else "设置功能将在后续阶段接入。") }
                 }
-                item {
-                    Text("当前版本是工程骨架，不包含可用代理内核或真实流量转发。",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
+                if (message != null) {
+                    item { Text(message!!, color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
     }
+
+    if (showImport) {
+        ImportNodeDialog(
+            onDismiss = { showImport = false },
+            onImport = { raw ->
+                val parsed = raw.lineSequence().map(String::trim).filter(String::isNotBlank)
+                var added = 0
+                val errors = mutableListOf<String>()
+                parsed.forEach { line ->
+                    val result = NodeUriParser.parse(line)
+                    result.onSuccess { node ->
+                        if (nodes.none { it.id == node.id }) { nodes.add(node); added++ }
+                    }.onFailure { errors.add(it.message ?: "格式错误") }
+                }
+                store.save(nodes)
+                message = if (errors.isEmpty()) "成功导入 $added 个节点" else "导入 $added 个，失败 ${errors.size} 个：${errors.first()}"
+                showImport = false
+            }
+        )
+    }
+
+    if (showManual) {
+        ManualNodeDialog(
+            onDismiss = { showManual = false },
+            onSave = { node ->
+                nodes.add(node)
+                store.save(nodes)
+                message = "已保存节点：${node.name}"
+                showManual = false
+            }
+        )
+    }
 }
 
 @Composable
-private fun FeatureCard(title: String, detail: String) {
-    Card {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+private fun ImportNodeDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导入节点链接") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("支持单节点 URI，可一次粘贴多行。完整 Clash/sing-box 订阅文件导入将在独立模块实现。")
+                OutlinedTextField(value = text, onValueChange = { text = it },
+                    label = { Text("粘贴分享链接") }, minLines = 4, maxLines = 8)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onImport(text) }, enabled = text.isNotBlank()) { Text("导入") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
+}
+
+@Composable
+private fun ManualNodeDialog(onDismiss: () -> Unit, onSave: (Node) -> Unit) {
+    val choices = listOf("VLESS", "VMESS", "TROJAN", "SHADOWSOCKS", "SOCKS5", "HTTP")
+    var protocol by remember { mutableStateOf("VLESS") }
+    var expanded by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf("") }
+    var portText by remember { mutableStateOf("") }
+    var credential by remember { mutableStateOf("") }
+    var cipher by remember { mutableStateOf("chacha20-ietf-poly1305") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("手动添加节点") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box {
+                    OutlinedButton(onClick = { expanded = true }) { Text("协议：$protocol") }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        choices.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { protocol = value; expanded = false }) }
+                    }
+                }
+                OutlinedTextField(name, { name = it }, label = { Text("名称（可选）") }, singleLine = true)
+                OutlinedTextField(server, { server = it }, label = { Text("服务器地址") }, singleLine = true)
+                OutlinedTextField(portText, { portText = it.filter(Char::isDigit) }, label = { Text("端口") }, singleLine = true)
+                OutlinedTextField(credential, { credential = it }, label = { Text(if (protocol == "VLESS" || protocol == "VMESS") "UUID" else "密码") }, singleLine = true)
+                if (protocol == "SHADOWSOCKS") OutlinedTextField(cipher, { cipher = it }, label = { Text("加密方式") }, singleLine = true)
+                if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val port = portText.toIntOrNull()
+                if (server.isBlank() || port !in 1..65535) { error = "请填写有效的服务器地址和 1–65535 端口"; return@TextButton }
+                val kind = NodeProtocol.valueOf(protocol)
+                val node = Node(
+                    id = "${kind.name.lowercase()}-${server.lowercase()}-$port-${credential.hashCode()}",
+                    name = name.ifBlank { server }, protocol = kind, server = server.trim(), port = port!!,
+                    uuid = if (kind == NodeProtocol.VLESS || kind == NodeProtocol.VMESS) credential.takeIf(String::isNotBlank) else null,
+                    password = if (kind != NodeProtocol.VLESS && kind != NodeProtocol.VMESS) credential.takeIf(String::isNotBlank) else null,
+                    cipher = if (kind == NodeProtocol.SHADOWSOCKS) cipher else null
+                )
+                onSave(node)
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }
