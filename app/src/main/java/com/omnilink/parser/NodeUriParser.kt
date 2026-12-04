@@ -147,6 +147,11 @@ object NodeUriParser {
     }
 
     internal fun Map<*, *>.string(key: String): String? = this[key]?.toString()?.takeIf(String::isNotBlank)
-    internal fun Map<*, *>.int(key: String): Int? = this[key]?.toString()?.toDoubleOrNull()?.toInt()
+    internal fun Map<*, *>.int(key: String): Int? {
+        val raw = this[key] ?: return null
+        val text = raw.toString().trim()
+        require(Regex("^-?\\d+$").matches(text)) { "$key 必须是整数，实际值：$text" }
+        return text.toIntOrNull() ?: error("$key 超出整数范围：$text")
+    }
     internal fun Map<*, *>.toStringMap(): Map<String, String> = entries.associate { it.key.toString() to (it.value?.toString() ?: "") }
 }
