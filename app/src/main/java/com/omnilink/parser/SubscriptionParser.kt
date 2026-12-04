@@ -171,14 +171,43 @@ object SubscriptionParser {
             cipher = map.text("cipher"),
             uuid = map.text("uuid"),
             alterId = map.number("alterId") ?: map.number("alter-id"),
-            network = map.text("network") ?: map.text("type"),
+            // Clash "type" is the proxy protocol (ss/vmess/vless...), not its transport.
+            network = map.text("network"),
             tls = map.bool("tls") ?: (protocol == NodeProtocol.TROJAN || protocol == NodeProtocol.HYSTERIA2),
             sni = map.text("servername") ?: map.text("sni"),
             fingerprint = map.text("client-fingerprint"),
             flow = map.text("flow"),
             udp = map.bool("udp"),
-            rawConfig = map.toStringMap()
+            rawConfig = clashRawConfig(map)
         )
+    }
+
+    /** Flatten the nested transport/TLS fields commonly used by Clash and Mihomo. */
+    private fun clashRawConfig(map: Map<*, *>): Map<String, String> {
+        val raw = linkedMapOf<String, String>()
+        map.forEach { (key, value) ->
+            if (key != null && value != null && value !is Map<*, *> && value !is List<*>) {
+                raw[key.toString()] = value.toString()
+            }
+        }
+        val ws = map["ws-opts"] as? Map<*, *>
+        ws?.text("path")?.let { raw["path"] = it }
+        val wsHeaders = ws?.get("headers") as? Map<*, *>
+        wsHeaders?.let { headers ->
+            (headers.text("Host") ?: headers.text("host"))?.let { raw["host"] = it }
+        }
+        val grpc = map["grpc-opts"] as? Map<*, *>
+        (grpc?.text("grpc-service-name") ?: grpc?.text("serviceName"))?.let { raw["serviceName"] = it }
+        val httpUpgrade = map["http-upgrade-opts"] as? Map<*, *>
+        httpUpgrade?.text("path")?.let { raw["path"] = it }
+        httpUpgrade?.text("host")?.let { raw["host"] = it }
+        val reality = map["reality-opts"] as? Map<*, *>
+        reality?.text("public-key")?.let {
+            raw["pbk"] = it
+            raw["security"] = "reality"
+        }
+        reality?.text("short-id")?.let { raw["sid"] = it }
+        return raw
     }
 
     private fun parseSingBox(entries: List<*>): SubscriptionImportResult {
