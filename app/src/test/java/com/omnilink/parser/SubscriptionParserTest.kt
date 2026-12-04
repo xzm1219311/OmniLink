@@ -101,4 +101,27 @@ class SubscriptionParserTest {
         assertEquals(1, unknown.failedCount)
         assertFalse(unknown.errors.isEmpty())
     }
+    @Test fun detectsClashYamlWhenProxiesAreNotTheFirstKey() {
+        val yaml = """
+            mixed-port: 7890
+            allow-lan: false
+            mode: rule
+            proxy-groups:
+              - name: AUTO
+                type: select
+                proxies:
+                  - node-a
+            proxies:
+              - name: node-a
+                type: trojan
+                server: node.example.com
+                port: 443
+                password: secret
+        """.trimIndent()
+        val result = SubscriptionParser.parse(yaml)
+        assertEquals(SubscriptionFormat.CLASH_YAML, result.format)
+        assertEquals(1, result.parsedCount)
+        assertEquals("node.example.com", result.nodes.single().server)
+    }
+
 }
