@@ -210,7 +210,11 @@ fun WallpaperScreen(
 }
 
 @Composable
-fun WallpaperBackground(settings: WallpaperSettings, modifier: Modifier = Modifier) {
+fun WallpaperBackground(
+    settings: WallpaperSettings,
+    modifier: Modifier = Modifier,
+    onSelectedIndexChange: (Int) -> Unit = {}
+) {
     if (settings.items.isEmpty()) return
     var index by remember(settings.items, settings.selectedIndex) {
         mutableIntStateOf(settings.selectedIndex.coerceIn(0, settings.items.lastIndex))
@@ -234,12 +238,14 @@ fun WallpaperBackground(settings: WallpaperSettings, modifier: Modifier = Modifi
         if (!appResumed || !settings.rotationEnabled || settings.items.size < 2) return@LaunchedEffect
         while (appResumed) {
             delay(settings.rotationIntervalSeconds.coerceIn(10, 600) * 1000L)
-            index = WallpaperRotation.nextIndex(
+            val nextIndex = WallpaperRotation.nextIndex(
                 currentIndex = index,
                 itemCount = settings.items.size,
                 mode = settings.rotationMode,
                 randomOffset = Random.nextInt(1, settings.items.size)
             )
+            index = nextIndex
+            onSelectedIndexChange(nextIndex)
         }
     }
     val item = settings.items.getOrNull(index) ?: return
