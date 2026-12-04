@@ -46,16 +46,22 @@ fun WallpaperScreen(
     onSettingsChange: (WallpaperSettings) -> Unit
 ) {
     val context = LocalContext.current
+    var pickerMessage by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        var permissionFailures = 0
         val additions = uris.mapNotNull { uri ->
             val mime = context.contentResolver.getType(uri).orEmpty()
             val isVideo = mime.startsWith("video/")
             if (!isVideo && !mime.startsWith("image/")) return@mapNotNull null
-            runCatching {
+            val persisted = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
+            }.isSuccess
+            if (!persisted) {
+                permissionFailures += 1
+                return@mapNotNull null
             }
             WallpaperMedia(uri.toString(), isVideo)
         }
@@ -64,6 +70,12 @@ fun WallpaperScreen(
             items = combined,
             selectedIndex = if (combined.isEmpty()) 0 else combined.lastIndex
         ))
+        pickerMessage = when {
+            permissionFailures > 0 -> "有 $permissionFailures 项无法保存长期访问权限，已跳过；请从系统文件选择器重新授权"
+            additions.isEmpty() && uris.isNotEmpty() -> "没有可长期访问的照片或视频"
+            additions.isNotEmpty() -> "已添加 ${additions.size} 项媒体"
+            else -> null
+        }
     }
     val selectedIndex = settings.selectedIndex.coerceIn(0, (settings.items.size - 1).coerceAtLeast(0))
     val selectedItem = settings.items.getOrNull(selectedIndex)
@@ -77,6 +89,7 @@ fun WallpaperScreen(
             Spacer(Modifier.width(8.dp))
             Text("选择照片 / 视频")
         }
+        pickerMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
         if (selectedItem == null) {
             Card(Modifier.fillMaxWidth()) {
