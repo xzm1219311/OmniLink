@@ -94,8 +94,8 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         }
     }
     while (hopSelections.size < 2) hopSelections.add(mutableStateListOf())
-    fun saveChainSelections() = chainStore.save(hopSelections.map { it.toList() }, chainEnabled)
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
+    fun saveChainSelections() = chainStore.save(hopSelections.map { it.toList() }, chainEnabled)
     var wallpaperSettings by remember { mutableStateOf(wallpaperStore.load()) }
     var routingPolicy by remember { mutableStateOf(routingStore.load()) }
     fun saveRoutingPolicy(next: RoutingPolicy) {
