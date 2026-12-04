@@ -3,6 +3,8 @@ package com.omnilink.core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URL
+import java.net.InetAddress
+import java.net.Inet6Address
 import javax.net.ssl.HttpsURLConnection
 
 /** Fetches the public IP through the app's current Android network route (and therefore the active VPN when connected). */
@@ -34,10 +36,11 @@ object NetworkDiagnostics {
         Result.failure(lastError ?: IllegalStateException("出口 IP 检测失败"))
     }
 
-    private fun isIpLiteral(value: String): Boolean {
+    internal fun isIpLiteral(value: String): Boolean {
         if (value.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) {
             return value.split('.').all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }
         }
-        return value.contains(':') && value.matches(Regex("""[0-9a-fA-F:]+"""))
+        if (!value.contains(':') || !value.matches(Regex("""[0-9a-fA-F:]+"""))) return false
+        return runCatching { InetAddress.getByName(value) is Inet6Address }.getOrDefault(false)
     }
 }

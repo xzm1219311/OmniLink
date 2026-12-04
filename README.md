@@ -10,6 +10,7 @@ Android-first proxy client built with Kotlin, Jetpack Compose, and the sing-box 
 - **Outbound conversion:** conservative sing-box outbound generation for protocols with the required fields. Unsupported or incomplete protocols fail explicitly rather than generating guessed configs.
 - **Automatic proxy chains:** two-hop UI with multiple candidate nodes per hop; the chain builder supports 2–5 hops. Each hop uses sing-box `urltest`; later-hop candidates dial through the previous hop's selected group.
 - **Routing and DNS:** global proxy, rule routing, global direct, private-network bypass, China rule sets, custom domain/IP-CIDR/package rules, DNS hijacking, direct node/probe resolution, and proxy-routed remote DNS.
+- **Connection diagnostics:** in-app public exit-IP check using the current Android network route, with HTTPS endpoint fallback.
 - **Wallpaper library:** user-selected photos and videos, persistent document URI access, preview/removal, sequential or random rotation, configurable interval, video loop, mute control, and lifecycle-aware pause.
 
 ## Verification status
@@ -20,6 +21,7 @@ Physical-device acceptance is still required for:
 - Single-node TCP/UDP traffic and DNS resolution.
 - Two-hop chain traffic, selected candidate failover, and external exit IP.
 - Network handover and recovery.
+- Exit-IP check must be compared with the expected proxy egress on the physical device.
 - Subscription compatibility against real-world providers.
 - Photo/video URI persistence, playback, rotation, and battery behavior.
 

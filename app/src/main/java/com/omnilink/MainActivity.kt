@@ -128,6 +128,8 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         SingBoxConfigBuilder.buildOutbound(node) is SingBoxConfigBuilder.OutboundResult.Ready
     fun startSelectedProxy() {
         if (storageError != null) { vpnMessage = "节点数据不可读取，已阻止连接和覆盖"; return }
+        exitIp = null
+        exitIpError = null
         val built = if (chainEnabled) {
             SingBoxChainConfigBuilder.build(
                 nodes.toList(),
@@ -264,6 +266,8 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                 Spacer(Modifier.height(8.dp))
                                 Button(onClick = {
                                     if (vpnState == OmniVpnService.STATE_STARTED || vpnState == OmniVpnService.STATE_STARTING) {
+                                        exitIp = null
+                                        exitIpError = null
                                         context.stopService(Intent(context, OmniVpnService::class.java))
                                     } else {
                                         val prepare = VpnService.prepare(context)
