@@ -82,6 +82,21 @@ class SingBoxChainConfigBuilderTest {
         }
     }
 
+    @Test fun rejectsUnsupportedProbeIntervalAndTolerance() {
+        val nodes = listOf(node("a", "a.example"), node("b", "b.example"))
+        val base = profile(ChainHop("入口", listOf("a")), ChainHop("出口", listOf("b")))
+        listOf(
+            base.copy(interval = "15s"),
+            base.copy(tolerance = -1),
+            base.copy(tolerance = 1001),
+            base.copy(name = " ")
+        ).forEach { invalid ->
+            assertTrue(
+                SingBoxChainConfigBuilder.build(nodes, invalid) is SingBoxBuildResult.Unsupported
+            )
+        }
+    }
+
     @Test fun rejectsInvalidCandidateGraph() {
         val nodes = listOf(node("a", "a.example"), node("b", "b.example"))
         val duplicateInSameHop = SingBoxChainConfigBuilder.build(nodes, profile(
