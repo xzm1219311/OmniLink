@@ -75,6 +75,24 @@ class SubscriptionNodeMergerTest {
         assertEquals("在线", merged.nodes.single().status)
     }
 
+    @Test fun partialRefreshPreservesPreviouslyOwnedNodes() {
+        assertTrue(SubscriptionRefreshPolicy.shouldPreserveExisting(
+            previousOwnedCount = 5, failedCount = 1, unsupportedSkippedCount = 0
+        ))
+        assertTrue(SubscriptionRefreshPolicy.shouldPreserveExisting(
+            previousOwnedCount = 5, failedCount = 0, unsupportedSkippedCount = 2
+        ))
+    }
+
+    @Test fun completeRefreshAndFirstImportAreNotBlocked() {
+        assertFalse(SubscriptionRefreshPolicy.shouldPreserveExisting(
+            previousOwnedCount = 5, failedCount = 0, unsupportedSkippedCount = 0
+        ))
+        assertFalse(SubscriptionRefreshPolicy.shouldPreserveExisting(
+            previousOwnedCount = 0, failedCount = 2, unsupportedSkippedCount = 1
+        ))
+    }
+
     @Test fun detachKeepsNodesButRemovesTheirSubscriptionOwnership() {
         val owned = node("owned", "sub-a")
         val other = node("other", "sub-b")
