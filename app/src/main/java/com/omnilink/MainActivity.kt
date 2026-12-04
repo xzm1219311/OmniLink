@@ -95,7 +95,12 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     }
     while (hopSelections.size < 2) hopSelections.add(mutableStateListOf())
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
-    fun saveChainSelections() = chainStore.save(hopSelections.map { it.toList() }, chainEnabled)
+    var chainTestUrl by remember { mutableStateOf(savedChain.testUrl) }
+    var chainInterval by remember { mutableStateOf(savedChain.interval) }
+    var chainTolerance by remember { mutableIntStateOf(savedChain.tolerance) }
+    fun saveChainSelections() = chainStore.save(
+        hopSelections.map { it.toList() }, chainEnabled, chainTestUrl, chainInterval, chainTolerance
+    )
     var wallpaperSettings by remember { mutableStateOf(wallpaperStore.load()) }
     var routingPolicy by remember { mutableStateOf(routingStore.load()) }
     fun saveRoutingPolicy(next: RoutingPolicy) {
@@ -144,9 +149,14 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         val built = if (chainEnabled) {
             SingBoxChainConfigBuilder.build(
                 nodes.toList(),
-                ProxyChainProfile(hops = hopSelections.mapIndexed { index, candidates ->
-                    ChainHop("第 ${index + 1} 跳", candidates.toList())
-                }),
+                ProxyChainProfile(
+                    hops = hopSelections.mapIndexed { index, candidates ->
+                        ChainHop("第 ${index + 1} 跳", candidates.toList())
+                    },
+                    testUrl = chainTestUrl,
+                    interval = chainInterval,
+                    tolerance = chainTolerance
+                ),
                 routingPolicy = routingPolicy
             )
         } else {
@@ -351,6 +361,38 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                 saveChainSelections()
                             }) { Text("移除末跳") }
                         }
+                        OutlinedTextField(
+                            value = chainTestUrl,
+                            onValueChange = {
+                                chainTestUrl = it
+                                saveChainSelections()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("自动测速地址（HTTPS）") },
+                            supportingText = { Text("建议使用能稳定访问的 204 检测地址；非 HTTPS 地址会在连接时拒绝") }
+                        )
+                        Text("测速间隔")
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("30s", "1m", "3m", "5m", "10m").forEach { interval ->
+                                FilterChip(
+                                    selected = chainInterval == interval,
+                                    onClick = {
+                                        chainInterval = interval
+                                        saveChainSelections()
+                                    },
+                                    label = { Text(interval) }
+                                )
+                            }
+                        }
+                        Text("切换容差：${chainTolerance} ms")
+                        Slider(
+                            value = chainTolerance.toFloat(),
+                            onValueChange = { chainTolerance = it.toInt().coerceIn(0, 1000) },
+                            onValueChangeFinished = { saveChainSelections() },
+                            valueRange = 0f..1000f,
+                            steps = 19
+                        )
                     }
                     hopSelections.forEachIndexed { hopIndex, candidates ->
                         item {
@@ -402,7 +444,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                         Text("当前候选：" + hopSelections.mapIndexed { index, candidates ->
                             "第 ${index + 1} 跳 ${candidates.size} 个"
                         }.joinToString("；"))
-                        Text("测速地址：Google 204；默认每 3 分钟复测，切换容差 50ms。", style = MaterialTheme.typography.bodySmall)
+                        Text("当前测速：$chainTestUrl · 每 $chainInterval 复测 · 容差 $chainTolerance ms", style = MaterialTheme.typography.bodySmall)
                     }
                 } else if (selected == "壁纸") {
                     item { WallpaperScreen(wallpaperSettings, ::saveWallpaperSettings) }
