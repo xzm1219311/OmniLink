@@ -2,6 +2,9 @@ package com.omnilink.parser
 
 import com.omnilink.data.Node
 import com.omnilink.data.NodeProtocol
+import org.yaml.snakeyaml.LoaderOptions
+import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -134,7 +137,12 @@ object NodeUriParser {
     }
 
     internal fun parseObject(text: String): Map<*, *> {
-        val loaded = org.yaml.snakeyaml.Yaml().load<Any?>(text)
+        val options = LoaderOptions().apply {
+            isAllowDuplicateKeys = false
+            codePointLimit = 2_000_000
+            maxAliasesForCollections = 50
+        }
+        val loaded = Yaml(SafeConstructor(options)).load<Any?>(text)
         return loaded as? Map<*, *> ?: error("配置内容不是对象")
     }
 
