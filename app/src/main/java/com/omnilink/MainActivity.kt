@@ -45,6 +45,7 @@ import com.omnilink.data.RoutingPolicyStore
 import com.omnilink.data.SubscriptionStore
 import com.omnilink.data.WallpaperSettings
 import com.omnilink.core.singbox.RoutingPolicy
+import com.omnilink.core.NetworkDiagnostics
 import com.omnilink.ui.WallpaperScreen
 import com.omnilink.ui.WallpaperBackground
 import com.omnilink.ui.RoutingSettingsScreen
@@ -79,6 +80,9 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     var vpnPermissionStatus by remember { mutableStateOf("尚未请求系统 VPN 授权") }
     var vpnState by remember { mutableStateOf(OmniVpnService.STATE_STOPPED) }
     var vpnMessage by remember { mutableStateOf<String?>(null) }
+    var exitIp by remember { mutableStateOf<String?>(null) }
+    var exitIpError by remember { mutableStateOf<String?>(null) }
+    var checkingExitIp by remember { mutableStateOf(false) }
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     val savedChain = remember { chainStore.load() }
@@ -240,6 +244,23 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                 Text(selectedNode?.let { "当前节点：${it.name} · ${it.protocol.name}" } ?: "请先添加节点",
                                     style = MaterialTheme.typography.bodySmall)
                                 Text(vpnMessage ?: vpnPermissionStatus, style = MaterialTheme.typography.bodySmall)
+                                exitIp?.let { Text("当前出口 IP：$it", style = MaterialTheme.typography.bodySmall) }
+                                exitIpError?.let { Text("出口检测失败：$it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                checkingExitIp = true
+                                                exitIpError = null
+                                                NetworkDiagnostics.fetchPublicIp()
+                                                    .onSuccess { exitIp = it }
+                                                    .onFailure { exitIpError = it.message ?: "网络检测失败" }
+                                                checkingExitIp = false
+                                            }
+                                        },
+                                        enabled = vpnState == OmniVpnService.STATE_STARTED && !checkingExitIp
+                                    ) { Text(if (checkingExitIp) "检测中…" else "检测出口 IP") }
+                                }
                                 Spacer(Modifier.height(8.dp))
                                 Button(onClick = {
                                     if (vpnState == OmniVpnService.STATE_STARTED || vpnState == OmniVpnService.STATE_STARTING) {
