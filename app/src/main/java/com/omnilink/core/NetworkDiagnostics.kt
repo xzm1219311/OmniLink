@@ -36,7 +36,7 @@ object NetworkDiagnostics {
 
     private fun isIpLiteral(value: String): Boolean {
         if (value.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) {
-            return value.split('.').all { it.toIntOrNull() in 0..255 }
+            return value.split('.').all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }
         }
         return value.contains(':') && value.matches(Regex("""[0-9a-fA-F:]+"""))
     }
