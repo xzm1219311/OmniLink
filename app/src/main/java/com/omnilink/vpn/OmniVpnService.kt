@@ -127,6 +127,8 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun triggerNativeCrash() = Unit
     override fun writeDebugMessage(message: String?) { Log.d("sing-box", message.orEmpty()) }
     override fun connectSSHAgent(): Int = -1
+    override fun sendNotification(notification: io.nekohasekai.libbox.Notification) = Unit
+    override fun cancelNotification(identifier: String, typeID: Int) = Unit
 
     // PlatformInterface
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
@@ -174,9 +176,6 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun usePlatformBridge(): Boolean = false
     override fun createBridge(options: BridgeOptions?): BridgeSession =
         throw UnsupportedOperationException("Platform bridge is unavailable")
-    override fun usePlatformAutoRedirect(): Boolean = false
-    override fun createAutoRedirect(options: ByteArray?, handler: AutoRedirectHandler?): AutoRedirectSession =
-        throw UnsupportedOperationException("Auto redirect is unavailable")
     override fun lookupUser(username: String?): PlatformUser =
         throw UnsupportedOperationException("User lookup is unavailable")
     override fun registerMyInterface(name: String?) = Unit
