@@ -31,6 +31,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.8")
+
+    // Safe YAML 1.1/JSON-subset parser for Clash, mihomo, sing-box and SIP008.
+    implementation("org.yaml:snakeyaml:2.4")
+
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
