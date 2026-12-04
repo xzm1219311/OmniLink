@@ -43,6 +43,19 @@ class SubscriptionParserTest {
         assertTrue(node.tls)
     }
 
+    @Test fun sstpEntriesAreReportedAsUnsupportedInsteadOfSilentlyDropped() {
+        val result = SubscriptionParser.parse(
+            "sstp://vpn.example.com:443#VPN-Gate\nss://YWVzLTEyOC1nY206cGFzcw==@proxy.example.com:8388#working"
+        )
+
+        assertEquals(1, result.parsedCount)
+        assertEquals(1, result.skippedCount)
+        assertEquals(0, result.failedCount)
+        assertEquals("sstp", result.skipped.single().protocol)
+        assertTrue(result.skipped.single().reason.contains("sstp"))
+        assertTrue(result.skipped.single().reason.contains("跳过"))
+    }
+
     @Test fun clashImportReportsUnsupportedAndMalformedEntries() {
         val yaml = """
             proxies:
