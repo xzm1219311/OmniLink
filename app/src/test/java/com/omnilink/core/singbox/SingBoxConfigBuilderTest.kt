@@ -71,6 +71,25 @@ class SingBoxConfigBuilderTest {
         assertTrue((result as SingBoxBuildResult.Unsupported).reason.contains("Reality"))
     }
 
+    @Test fun preservesExplicitCertificateVerificationOverride() {
+        val result = SingBoxConfigBuilder.build(
+            node(NodeProtocol.VLESS, raw = mapOf("insecure" to "true"), tls = true, password = null)
+        )
+        assertTrue(result is SingBoxBuildResult.Success)
+        assertTrue((result as SingBoxBuildResult.Success).json.contains("\"insecure\":true"))
+    }
+
+    @Test fun rejectsUnconvertedDialerProxyAndMultiplexFeatures() {
+        listOf(
+            mapOf("dialer-proxy" to "upstream"),
+            mapOf("smux" to "enabled"),
+            mapOf("multiplex" to "true")
+        ).forEach { raw ->
+            val result = SingBoxConfigBuilder.build(node(NodeProtocol.VLESS, raw = raw, password = null))
+            assertTrue(result is SingBoxBuildResult.Unsupported)
+        }
+    }
+
     @Test fun rejectsWireguardUntilPeerFieldsExist() {
         val result = SingBoxConfigBuilder.build(node(NodeProtocol.WIREGUARD))
         assertTrue(result is SingBoxBuildResult.Unsupported)
