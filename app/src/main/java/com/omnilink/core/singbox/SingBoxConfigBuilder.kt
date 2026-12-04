@@ -207,7 +207,8 @@ object SingBoxConfigBuilder {
         val skipCertificateVerification =
             node.rawConfig["skip-cert-verify"].equals("true", ignoreCase = true) ||
                 node.rawConfig["insecure"].equals("true", ignoreCase = true) ||
-                node.rawConfig["allowInsecure"].equals("1", ignoreCase = true)
+                node.rawConfig["allowInsecure"].equals("1", ignoreCase = true) ||
+                node.rawConfig["allowInsecure"].equals("true", ignoreCase = true)
         if (skipCertificateVerification) result["insecure"] = true
         (node.rawConfig["skip-cert-verify"] ?: node.rawConfig["skip_cert_verify"] ?: node.rawConfig["insecure"])
             ?.toBooleanStrictOrNull()?.let { result["insecure"] = it }
