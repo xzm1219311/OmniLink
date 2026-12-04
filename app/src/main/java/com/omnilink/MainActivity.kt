@@ -32,6 +32,10 @@ import com.omnilink.parser.SubscriptionParser
 import com.omnilink.parser.SubscriptionFetcher
 import com.omnilink.core.singbox.SingBoxBuildResult
 import com.omnilink.core.singbox.SingBoxConfigBuilder
+import com.omnilink.core.singbox.SingBoxChainConfigBuilder
+import com.omnilink.core.singbox.ProxyChainProfile
+import com.omnilink.core.singbox.ChainHop
+import com.omnilink.data.ChainSelectionStore
 import com.omnilink.core.CoreKind
 import com.omnilink.core.CoreStartResult
 import com.omnilink.vpn.OmniVpnService
@@ -40,12 +44,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = NodeStore(applicationContext)
-        setContent { OmniLinkApp(store) }
+        val chainStore = ChainSelectionStore(applicationContext)
+        setContent { OmniLinkApp(store, chainStore) }
     }
 }
 
 @Composable
-private fun OmniLinkApp(store: NodeStore) {
+private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
     var selected by remember { mutableStateOf("首页") }
     val nodes = remember { mutableStateListOf<Node>().apply { addAll(store.load()) } }
     var showImport by remember { mutableStateOf(false) }
@@ -56,16 +61,31 @@ private fun OmniLinkApp(store: NodeStore) {
     var vpnMessage by remember { mutableStateOf<String?>(null) }
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
+    val savedChain = remember { chainStore.load() }
+    val firstHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.first) } }
+    val secondHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.second) } }
+    var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val selectedNode = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
     fun startSelectedProxy() {
-        val node = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
-        if (node == null) {
-            vpnMessage = "请先导入或添加一个节点"
-            return
+        val built = if (chainEnabled) {
+            SingBoxChainConfigBuilder.build(
+                nodes.toList(),
+                ProxyChainProfile(hops = listOf(
+                    ChainHop("入口候选", firstHopIds.toList()),
+                    ChainHop("出口候选", secondHopIds.toList())
+                ))
+            )
+        } else {
+            val node = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+            if (node == null) {
+                vpnMessage = "请先导入或添加一个节点"
+                return
+            }
+            SingBoxConfigBuilder.build(node)
         }
-        when (val built = SingBoxConfigBuilder.build(node)) {
+        when (built) {
             is SingBoxBuildResult.Unsupported -> vpnMessage = built.reason
             is SingBoxBuildResult.Success -> {
                 scope.launch {
@@ -76,8 +96,8 @@ private fun OmniLinkApp(store: NodeStore) {
                         return@launch
                     }
                     when (val result = adapter.start(built.json)) {
-                        CoreStartResult.Starting -> vpnMessage = "已提交启动请求，正在初始化 sing-box"
-                        CoreStartResult.Started -> vpnMessage = "sing-box 已启动"
+                        CoreStartResult.Starting -> vpnMessage = if (chainEnabled) "自动测速链已提交，正在选择各跳最优节点" else "已提交启动请求，正在初始化 sing-box"
+                        CoreStartResult.Started -> vpnMessage = if (chainEnabled) "自动测速链已启动" else "sing-box 已启动"
                         is CoreStartResult.Failed -> vpnMessage = result.reason
                     }
                 }
@@ -162,7 +182,7 @@ private fun OmniLinkApp(store: NodeStore) {
                                         if (prepare == null) startSelectedProxy()
                                         else vpnPermissionLauncher.launch(prepare)
                                     }
-                                }, enabled = selectedNode != null || vpnState == OmniVpnService.STATE_STARTED) {
+                                }, enabled = (if (chainEnabled) firstHopIds.isNotEmpty() && secondHopIds.isNotEmpty() else selectedNode != null) || vpnState == OmniVpnService.STATE_STARTED) {
                                     Text(if (vpnState == OmniVpnService.STATE_STARTED || vpnState == OmniVpnService.STATE_STARTING) "断开代理" else "连接代理")
                                 }
                             }
@@ -203,9 +223,69 @@ private fun OmniLinkApp(store: NodeStore) {
                             }
                         }
                     }
+                } else if (selected == "链路") {
+                    item {
+                        Text("链式代理 · 自动测速", style = MaterialTheme.typography.titleLarge)
+                        Text("每一跳可放入多个候选节点。sing-box 会分别测速；后续一跳的测速流量会经过前一跳当前选中的节点。")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("连接时启用两跳自动链")
+                            Switch(checked = chainEnabled, onCheckedChange = {
+                                chainEnabled = it
+                                chainStore.save(firstHopIds.toList(), secondHopIds.toList(), it)
+                            })
+                        }
+                        Text("第一跳：入口候选（可多选）", style = MaterialTheme.typography.titleMedium)
+                        Text("建议选择可作为入口、连接稳定的节点")
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            nodes.forEach { node ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(node.name)
+                                        Text("${node.protocol.name} · ${node.server}:${node.port}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Checkbox(checked = node.id in firstHopIds, onCheckedChange = { checked ->
+                                        if (checked) {
+                                            secondHopIds.remove(node.id)
+                                            if (node.id !in firstHopIds) firstHopIds.add(node.id)
+                                        } else firstHopIds.remove(node.id)
+                                        chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
+                                    })
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Text("第二跳：出口候选（可多选）", style = MaterialTheme.typography.titleMedium)
+                        Text("实际出口由这一组自动测速选择；每个候选均通过第一跳建立连接")
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            nodes.forEach { node ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(node.name)
+                                        Text("${node.protocol.name} · ${node.server}:${node.port}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Checkbox(checked = node.id in secondHopIds, onCheckedChange = { checked ->
+                                        if (checked) {
+                                            firstHopIds.remove(node.id)
+                                            if (node.id !in secondHopIds) secondHopIds.add(node.id)
+                                        } else secondHopIds.remove(node.id)
+                                        chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
+                                    })
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Text("当前候选：第一跳 ${firstHopIds.size} 个，第二跳 ${secondHopIds.size} 个")
+                        Text("测速地址：Google 204；默认每 3 分钟复测，切换容差 50ms。", style = MaterialTheme.typography.bodySmall)
+                    }
                 } else {
                     item { Text(selected, style = MaterialTheme.typography.titleLarge) }
-                    item { Text(if (selected == "链路") "链式代理将在内核适配完成后接入。" else "设置功能将在后续阶段接入。") }
+                    item { Text("设置功能将在后续阶段接入。") }
                 }
                 if (message != null) {
                     item { Text(message!!, color = MaterialTheme.colorScheme.error) }
