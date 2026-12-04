@@ -15,6 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +25,7 @@ import com.omnilink.data.Node
 import com.omnilink.data.NodeProtocol
 import com.omnilink.data.NodeStore
 import com.omnilink.parser.SubscriptionParser
+import com.omnilink.parser.SubscriptionFetcher
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +43,8 @@ private fun OmniLinkApp(store: NodeStore) {
     var showManual by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var vpnPermissionStatus by remember { mutableStateOf("尚未请求系统 VPN 授权") }
+    var importing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         vpnPermissionStatus = if (result.resultCode == Activity.RESULT_OK) "系统 VPN 授权已通过；代理内核尚未接入，暂不能转发流量。" else "系统 VPN 授权未完成。"
@@ -142,17 +148,34 @@ private fun OmniLinkApp(store: NodeStore) {
     if (showImport) {
         ImportNodeDialog(
             onDismiss = { showImport = false },
+            importing = importing,
             onImport = { raw ->
-                val result = SubscriptionParser.parse(raw)
-                var added = 0
-                result.nodes.forEach { node ->
-                    if (nodes.none { it.id == node.id }) { nodes.add(node); added++ }
+                scope.launch {
+                    importing = true
+                    val result = withContext(Dispatchers.IO) {
+                        val value = raw.trim()
+                        val content = if (value.startsWith("https://", ignoreCase = true)) {
+                            SubscriptionFetcher.fetch(value)
+                        } else {
+                            Result.success(value)
+                        }
+                        content.map(SubscriptionParser::parse)
+                    }
+                    result.onSuccess { parsed ->
+                        var added = 0
+                        parsed.nodes.forEach { node ->
+                            if (nodes.none { it.id == node.id }) { nodes.add(node); added++ }
+                        }
+                        if (added > 0) store.save(nodes)
+                        message = "识别格式：${parsed.format}；新增 ${added} 个，跳过 ${parsed.skippedCount} 个，失败 ${parsed.failedCount} 个" +
+                            (parsed.errors.firstOrNull()?.let { "；首个错误：${it.reason}" } ?: "") +
+                            (parsed.skipped.firstOrNull()?.let { "；跳过原因：${it.reason}" } ?: "")
+                    }.onFailure {
+                        message = "订阅获取失败：${it.message ?: "未知错误"}"
+                    }
+                    importing = false
+                    showImport = false
                 }
-                store.save(nodes)
-                message = "识别格式：${result.format}；新增 ${added} 个，跳过 ${result.skippedCount} 个，失败 ${result.failedCount} 个" +
-                    (result.errors.firstOrNull()?.let { "；首个错误：${it.reason}" } ?: "") +
-                    (result.skipped.firstOrNull()?.let { "；跳过原因：${it.reason}" } ?: "")
-                showImport = false
             }
         )
     }
@@ -171,20 +194,20 @@ private fun OmniLinkApp(store: NodeStore) {
 }
 
 @Composable
-private fun ImportNodeDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
+private fun ImportNodeDialog(importing: Boolean, onDismiss: () -> Unit, onImport: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("导入节点链接") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("支持 Clash/Mihomo YAML、sing-box JSON、SIP008、Base64 URI 订阅和多行节点链接。")
+                Text("支持 HTTPS 订阅网址、Clash/Mihomo YAML、sing-box JSON、SIP008、Base64 URI 订阅和多行节点链接。")
                 OutlinedTextField(value = text, onValueChange = { text = it },
                     label = { Text("粘贴分享链接") }, minLines = 4, maxLines = 8)
             }
         },
-        confirmButton = { TextButton(onClick = { onImport(text) }, enabled = text.isNotBlank()) { Text("导入") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        confirmButton = { TextButton(onClick = { onImport(text) }, enabled = text.isNotBlank() && !importing) { Text(if (importing) "获取中…" else "导入") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !importing) { Text("取消") } }
     )
 }
 
