@@ -33,6 +33,16 @@ class SingBoxDnsBuilderTest {
         assertEquals("dns-direct", local["server"])
     }
 
+    @Test fun disablingChinaDirectRoutesCnDnsThroughProxyResolver() {
+        val dns = SingBoxDnsBuilder.build("proxy", directChinaDomains = false)
+        val rules = dns["rules"] as List<*>
+        val localRule = rules.single() as Map<*, *>
+        val suffixes = localRule["domain_suffix"] as List<*>
+        assertTrue(".cn" !in suffixes)
+        assertTrue(".lan" in suffixes)
+        assertTrue(".local" in suffixes)
+    }
+
     @Test fun globalDirectModeUsesDirectDnsAsItsFinalResolver() {
         val dns = SingBoxDnsBuilder.build("proxy", useProxyForDefault = false)
         assertEquals("dns-direct", dns["final"])

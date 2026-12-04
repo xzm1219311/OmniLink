@@ -34,7 +34,11 @@ object SingBoxConfigBuilder {
                 )
             ),
             "outbounds" to listOf(outbound, mapOf("type" to "direct", "tag" to "direct")),
-            "dns" to SingBoxDnsBuilder.build("proxy", useProxyForDefault = routingPolicy.mode != RoutingMode.GLOBAL_DIRECT),
+            "dns" to SingBoxDnsBuilder.build(
+                "proxy",
+                useProxyForDefault = routingPolicy.mode != RoutingMode.GLOBAL_DIRECT,
+                directChinaDomains = routingPolicy.mode == RoutingMode.RULE && routingPolicy.chinaDirect
+            ),
             "route" to SingBoxRoutingBuilder.build(routingPolicy)
         )
         return SingBoxBuildResult.Success(Json.encode(root))

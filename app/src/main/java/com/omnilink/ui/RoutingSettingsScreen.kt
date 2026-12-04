@@ -7,19 +7,41 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.omnilink.core.singbox.RoutingAction
+import com.omnilink.core.singbox.RoutingMatchType
 import com.omnilink.core.singbox.RoutingMode
 import com.omnilink.core.singbox.RoutingPolicy
+import com.omnilink.core.singbox.RoutingRule
+import com.omnilink.core.singbox.SingBoxRoutingBuilder
 
 @Composable
 fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy) -> Unit) {
+    var addingRule by remember { mutableStateOf(false) }
+    var draftValue by remember { mutableStateOf("") }
+    var draftType by remember { mutableStateOf(RoutingMatchType.DOMAIN_SUFFIX) }
+    var draftAction by remember { mutableStateOf(RoutingAction.PROXY) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("路由设置", style = MaterialTheme.typography.titleLarge)
         Text("选择应用流量的默认走向。修改后，下次启动代理时生效。",
@@ -43,7 +65,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
         }
         Text(
             when (policy.mode) {
-                RoutingMode.GLOBAL_PROXY -> "所有应用流量经代理链；DNS 查询也经代理。"
+                RoutingMode.GLOBAL_PROXY -> "所有应用流量经代理链；普通 DNS 查询也经代理。"
                 RoutingMode.RULE -> "中国大陆及局域网目标直连，其余流量经代理；私有网段默认直连。"
                 RoutingMode.GLOBAL_DIRECT -> "所有应用流量和 DNS 查询均直连。"
             },
@@ -64,7 +86,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("中国大陆规则直连")
-                Text("使用 sing-box 远程 geoip/geosite 规则集", style = MaterialTheme.typography.bodySmall)
+                Text("使用 sing-box 远程 geoip/geosite 规则集；对应域名 DNS 也直连", style = MaterialTheme.typography.bodySmall)
             }
             Switch(
                 checked = policy.chinaDirect,
@@ -72,7 +94,113 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
                 onCheckedChange = { onPolicyChange(policy.copy(chinaDirect = it)) }
             )
         }
-        Text("自定义域名、IP/CIDR 和应用分流规则接口已在配置层预留，编辑界面后续接入。",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Spacer(Modifier.height(4.dp))
+        Text("自定义分流规则", style = MaterialTheme.typography.titleMedium)
+        Text("规则按列表顺序优先匹配，仅在规则分流模式生效。", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(
+            enabled = policy.mode == RoutingMode.RULE,
+            onClick = {
+                draftValue = ""
+                draftType = RoutingMatchType.DOMAIN_SUFFIX
+                draftAction = RoutingAction.PROXY
+                validationError = null
+                addingRule = true
+            }
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Text("添加规则")
+        }
+        if (policy.customRules.isEmpty()) {
+            Text("尚未添加自定义规则", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            policy.customRules.forEachIndexed { index, rule ->
+                ListItem(
+                    headlineContent = { Text("${matchTypeLabel(rule.matchType)} · ${rule.value}") },
+                    supportingContent = { Text(if (rule.action == RoutingAction.PROXY) "走代理" else "直连") },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(
+                                checked = rule.enabled,
+                                onCheckedChange = { enabled ->
+                                    onPolicyChange(policy.copy(customRules = policy.customRules.mapIndexed { i, current ->
+                                        if (i == index) current.copy(enabled = enabled) else current
+                                    }))
+                                }
+                            )
+                            IconButton(onClick = {
+                                onPolicyChange(policy.copy(customRules = policy.customRules.filterIndexed { i, _ -> i != index }))
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = "删除规则")
+                            }
+                        }
+                    }
+                )
+            }
+        }
     }
+
+    if (addingRule) {
+        AlertDialog(
+            onDismissRequest = { addingRule = false },
+            title = { Text("添加分流规则") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("匹配类型", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = draftType == RoutingMatchType.DOMAIN, onClick = { draftType = RoutingMatchType.DOMAIN }, label = { Text("完整域名") })
+                        FilterChip(selected = draftType == RoutingMatchType.DOMAIN_SUFFIX, onClick = { draftType = RoutingMatchType.DOMAIN_SUFFIX }, label = { Text("域名后缀") })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = draftType == RoutingMatchType.IP_CIDR, onClick = { draftType = RoutingMatchType.IP_CIDR }, label = { Text("IP/CIDR") })
+                        FilterChip(selected = draftType == RoutingMatchType.PACKAGE_NAME, onClick = { draftType = RoutingMatchType.PACKAGE_NAME }, label = { Text("应用包名") })
+                    }
+                    OutlinedTextField(
+                        value = draftValue,
+                        onValueChange = { draftValue = it; validationError = null },
+                        label = { Text(when (draftType) {
+                            RoutingMatchType.DOMAIN -> "完整域名"
+                            RoutingMatchType.DOMAIN_SUFFIX -> "域名后缀"
+                            RoutingMatchType.IP_CIDR -> "IP 或 CIDR"
+                            RoutingMatchType.PACKAGE_NAME -> "Android 应用包名"
+                        }) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("匹配后", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = draftAction == RoutingAction.PROXY, onClick = { draftAction = RoutingAction.PROXY }, label = { Text("走代理") })
+                        FilterChip(selected = draftAction == RoutingAction.DIRECT, onClick = { draftAction = RoutingAction.DIRECT }, label = { Text("直连") })
+                    }
+                    validationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = draftValue.isNotBlank(), onClick = {
+                    val next = policy.copy(customRules = policy.customRules + RoutingRule(draftType, draftValue.trim(), draftAction))
+                    val validation = runCatching { SingBoxRoutingBuilder.build(next) }
+                    if (validation.isSuccess) {
+                        onPolicyChange(next)
+                        addingRule = false
+                        validationError = null
+                    } else {
+                        validationError = validation.exceptionOrNull()?.message ?: "规则格式无效"
+                    }
+                }) { Text("添加") }
+            },
+            dismissButton = {
+                TextButton(onClick = { addingRule = false }) { Text("取消") }
+            }
+        )
+    }
+}
+
+private fun matchTypeLabel(type: RoutingMatchType): String = when (type) {
+    RoutingMatchType.DOMAIN -> "域名"
+    RoutingMatchType.DOMAIN_SUFFIX -> "域名后缀"
+    RoutingMatchType.IP_CIDR -> "IP/CIDR"
+    RoutingMatchType.PACKAGE_NAME -> "应用"
 }
