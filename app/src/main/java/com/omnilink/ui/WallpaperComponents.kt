@@ -156,7 +156,7 @@ fun WallpaperScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("自动轮换")
-                    Text("仅在首页显示时轮换，离开首页会暂停计时", style = MaterialTheme.typography.bodySmall)
+                    Text("在应用主要页面显示；进入壁纸管理页或应用后台时暂停轮换", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(
                     checked = settings.rotationEnabled,

@@ -161,7 +161,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
             }
         }) { padding ->
             Box(Modifier.fillMaxSize()) {
-                if (selected == "首页" && wallpaperSettings.items.isNotEmpty()) {
+                if (selected != "壁纸" && wallpaperSettings.items.isNotEmpty()) {
                     WallpaperBackground(wallpaperSettings, Modifier.fillMaxSize())
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f)))
                 } else {
