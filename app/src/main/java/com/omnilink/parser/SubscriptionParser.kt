@@ -206,6 +206,8 @@ object SubscriptionParser {
         val httpUpgrade = map["http-upgrade-opts"] as? Map<*, *>
         httpUpgrade?.text("path")?.let { raw["path"] = it }
         httpUpgrade?.text("host")?.let { raw["host"] = it }
+        (map["alpn"] as? List<*>)?.mapNotNull { it?.toString() }
+            ?.takeIf { it.isNotEmpty() }?.let { raw["alpn"] = it.joinToString(",") }
         val reality = map["reality-opts"] as? Map<*, *>
         reality?.text("public-key")?.let {
             raw["pbk"] = it
@@ -306,6 +308,9 @@ object SubscriptionParser {
             raw["serviceName"] = it
         }
         transport?.text("host")?.let { raw["host"] = it }
+        tls?.get("insecure")?.let { raw["insecure"] = it.toString() }
+        (tls?.get("alpn") as? List<*>)?.mapNotNull { it?.toString() }
+            ?.takeIf { it.isNotEmpty() }?.let { raw["alpn"] = it.joinToString(",") }
         val reality = tls?.get("reality") as? Map<*, *>
         if (reality?.get("enabled") != false && reality != null) {
             reality.text("public_key")?.let {

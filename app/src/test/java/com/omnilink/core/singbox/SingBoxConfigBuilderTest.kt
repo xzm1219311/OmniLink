@@ -82,4 +82,38 @@ class SingBoxConfigBuilderTest {
         assertTrue(result is SingBoxBuildResult.Unsupported)
         assertTrue((result as SingBoxBuildResult.Unsupported).reason.contains("xhttp"))
     }
+    @Test fun buildsHysteriaWithRequiredBandwidthAndAuthString() {
+        val result = SingBoxConfigBuilder.build(
+            node(
+                NodeProtocol.HYSTERIA,
+                raw = mapOf("auth-str" to "auth-secret", "up" to "100 Mbps", "down" to "1 Gbps", "obfs" to "obfs-secret"),
+                tls = true,
+                password = null
+            )
+        )
+        assertTrue(result is SingBoxBuildResult.Success)
+        val json = (result as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"auth_str\":\"auth-secret\""))
+        assertTrue(json.contains("\"up_mbps\":100.0"))
+        assertTrue(json.contains("\"down_mbps\":1000.0"))
+        assertTrue(json.contains("\"obfs\":\"obfs-secret\""))
+    }
+
+    @Test fun rejectsHysteriaWithoutRequiredBandwidth() {
+        val result = SingBoxConfigBuilder.build(
+            node(NodeProtocol.HYSTERIA, raw = mapOf("auth-str" to "secret"), tls = true, password = null)
+        )
+        assertTrue(result is SingBoxBuildResult.Unsupported)
+    }
+
+    @Test fun mapsTlsInsecureAndAlpnOptions() {
+        val result = SingBoxConfigBuilder.build(
+            node(NodeProtocol.VLESS, raw = mapOf("skip-cert-verify" to "true", "alpn" to "h2,http/1.1"), tls = true, password = null)
+        )
+        assertTrue(result is SingBoxBuildResult.Success)
+        val json = (result as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"insecure\":true"))
+        assertTrue(json.contains("\"alpn\":[\"h2\",\"http/1.1\"]"))
+    }
+
 }

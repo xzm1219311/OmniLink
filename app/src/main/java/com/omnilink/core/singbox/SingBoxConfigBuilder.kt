@@ -95,7 +95,21 @@ object SingBoxConfigBuilder {
             }
             NodeProtocol.HYSTERIA -> {
                 common["type"] = "hysteria"
-                common["auth_str"] = node.password ?: node.rawConfig["auth"] ?: return missing("Hysteria 认证信息")
+                val authString = node.password
+                    ?: node.rawConfig["auth-str"]
+                    ?: node.rawConfig["auth_str"]
+                if (!authString.isNullOrBlank()) {
+                    common["auth_str"] = authString
+                } else {
+                    val encodedAuth = node.rawConfig["auth"]
+                        ?: return missing("Hysteria 认证信息")
+                    common["auth"] = encodedAuth
+                }
+                common["up_mbps"] = bandwidthMbps(node, "up")
+                    ?: return missing("Hysteria 上传带宽 up_mbps/up")
+                common["down_mbps"] = bandwidthMbps(node, "down")
+                    ?: return missing("Hysteria 下载带宽 down_mbps/down")
+                node.rawConfig["obfs"]?.takeIf(String::isNotBlank)?.let { common["obfs"] = it }
                 common["tls"] = tls(node, force = true)
             }
             NodeProtocol.HYSTERIA2 -> {
@@ -153,6 +167,29 @@ object SingBoxConfigBuilder {
         return OutboundResult.Ready(common)
     }
 
+    /** Converts Hysteria bandwidth declarations to sing-box Mbps. */
+    private fun bandwidthMbps(node: Node, direction: String): Double? {
+        val raw = (node.rawConfig["${direction}_mbps"] ?: node.rawConfig[direction])
+            ?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val numeric = raw.toDoubleOrNull()
+        if (numeric != null) return numeric.takeIf { it > 0.0 && it <= 1_000_000.0 }
+        val match = Regex("""^(\\d+(?:\\.\\d+)?)\\s*([KMGT]?)([bB])ps$""")
+            .matchEntire(raw) ?: return null
+        val amount = match.groupValues[1].toDoubleOrNull() ?: return null
+        val prefix = match.groupValues[2]
+        val bytes = match.groupValues[3] == "B"
+        val factor = when (prefix) {
+            "" -> 1.0
+            "K" -> 1_000.0
+            "M" -> 1_000_000.0
+            "G" -> 1_000_000_000.0
+            "T" -> 1_000_000_000_000.0
+            else -> return null
+        }
+        val mbps = amount * factor * (if (bytes) 8.0 else 1.0) / 1_000_000.0
+        return mbps.takeIf { it > 0.0 && it <= 1_000_000.0 }
+    }
+
     private fun missing(field: String) =
         OutboundResult.Unsupported("缺少必要字段：$field")
 
@@ -167,6 +204,10 @@ object SingBoxConfigBuilder {
         node.fingerprint?.takeIf(String::isNotBlank)?.let {
             result["utls"] = mapOf("enabled" to true, "fingerprint" to it)
         }
+        (node.rawConfig["skip-cert-verify"] ?: node.rawConfig["skip_cert_verify"] ?: node.rawConfig["insecure"])
+            ?.toBooleanStrictOrNull()?.let { result["insecure"] = it }
+        node.rawConfig["alpn"]?.split(',')?.map(String::trim)?.filter(String::isNotBlank)
+            ?.takeIf { it.isNotEmpty() }?.let { result["alpn"] = it }
         if (reality) {
             val publicKey = node.rawConfig["pbk"] ?: node.rawConfig["public_key"]
             if (publicKey.isNullOrBlank()) return null

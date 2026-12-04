@@ -247,4 +247,23 @@ class SubscriptionParserTest {
         assertEquals("wrapped-sb.example.com", result.nodes.single().server)
     }
 
+    @Test fun preservesClashAlpnAndTlsVerificationOptions() {
+        val yaml = """
+            proxies:
+              - name: tls-options
+                type: vless
+                server: edge.example.com
+                port: 443
+                uuid: 123e4567-e89b-12d3-a456-426614174000
+                tls: true
+                skip-cert-verify: true
+                alpn:
+                  - h2
+                  - http/1.1
+        """.trimIndent()
+        val node = SubscriptionParser.parse(yaml).nodes.single()
+        assertEquals("true", node.rawConfig["skip-cert-verify"])
+        assertEquals("h2,http/1.1", node.rawConfig["alpn"])
+    }
+
 }
