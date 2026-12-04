@@ -98,6 +98,16 @@ object SingBoxConfigBuilder {
             NodeProtocol.HYSTERIA2 -> {
                 common["type"] = "hysteria2"
                 common["password"] = node.password ?: return missing("Hysteria2 密码")
+                val obfsType = node.rawConfig["obfs"]?.takeIf(String::isNotBlank)
+                if (obfsType != null) {
+                    if (obfsType !in setOf("salamander", "gecko")) {
+                        return OutboundResult.Unsupported("暂不支持 Hysteria2 混淆类型：$obfsType")
+                    }
+                    val obfsPassword = node.rawConfig["obfs-password"]
+                        ?: node.rawConfig["obfs_password"]
+                        ?: return missing("Hysteria2 混淆密码")
+                    common["obfs"] = mapOf("type" to obfsType, "password" to obfsPassword)
+                }
                 common["tls"] = tls(node, force = true)
             }
             NodeProtocol.TUIC -> {
