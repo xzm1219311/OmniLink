@@ -262,6 +262,8 @@ object SubscriptionParser {
         val port = map.number("server_port") ?: error("缺少 server_port")
         require(port in 1..65535) { "server_port 超出范围" }
         val tls = map["tls"] as? Map<*, *>
+        val transport = map["transport"] as? Map<*, *>
+        val utls = tls?.get("utls") as? Map<*, *>
         return Node(
             id = "${protocol.name.lowercase()}-${server.lowercase()}-$port-${(map.text("uuid") ?: map.text("password") ?: "").hashCode()}",
             name = map.text("tag") ?: server,
@@ -272,14 +274,44 @@ object SubscriptionParser {
             password = map.text("password"),
             cipher = map.text("method"),
             uuid = map.text("uuid"),
-            network = map.text("network"),
+            network = transport?.text("type") ?: map.text("network"),
             tls = tls != null && tls["enabled"] != false,
             sni = tls?.text("server_name"),
-            fingerprint = tls?.text("utls") ?: tls?.text("client_fingerprint"),
+            fingerprint = utls?.text("fingerprint") ?: tls?.text("client_fingerprint"),
             flow = map.text("flow"),
             udp = map.bool("udp_over_tcp"),
-            rawConfig = map.toStringMap()
+            rawConfig = singBoxRawConfig(map, tls, transport)
         )
+    }
+
+    /** Flattens sing-box nested TLS and transport options into the shared node model. */
+    private fun singBoxRawConfig(
+        map: Map<*, *>,
+        tls: Map<*, *>?,
+        transport: Map<*, *>?
+    ): Map<String, String> {
+        val raw = linkedMapOf<String, String>()
+        map.forEach { (key, value) ->
+            if (key != null && value != null && value !is Map<*, *> && value !is List<*>) {
+                raw[key.toString()] = value.toString()
+            }
+        }
+        val headers = transport?.get("headers") as? Map<*, *>
+        (headers?.text("Host") ?: headers?.text("host"))?.let { raw["host"] = it }
+        transport?.text("path")?.let { raw["path"] = it }
+        (transport?.text("service_name") ?: transport?.text("serviceName"))?.let {
+            raw["serviceName"] = it
+        }
+        transport?.text("host")?.let { raw["host"] = it }
+        val reality = tls?.get("reality") as? Map<*, *>
+        if (reality?.get("enabled") != false && reality != null) {
+            reality.text("public_key")?.let {
+                raw["pbk"] = it
+                raw["security"] = "reality"
+            }
+            reality.text("short_id")?.let { raw["sid"] = it }
+        }
+        return raw
     }
 
     private fun parseSip008(entries: List<*>): SubscriptionImportResult {
