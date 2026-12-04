@@ -67,6 +67,14 @@ class SubscriptionNodeMergerTest {
         assertEquals("new label", merged.nodes.first { it.id == "stable" }.name)
     }
 
+    @Test fun keepsNodeStatusWhenSubscriptionConfigurationIsUnchanged() {
+        val previous = node("stable", "sub-a").copy(status = "在线")
+        val incoming = node("stable")
+        val merged = SubscriptionNodeMerger.merge(listOf(previous), listOf(incoming), "sub-a")
+        assertEquals(0, merged.updatedCount)
+        assertEquals("在线", merged.nodes.single().status)
+    }
+
     @Test fun detachKeepsNodesButRemovesTheirSubscriptionOwnership() {
         val owned = node("owned", "sub-a")
         val other = node("other", "sub-b")

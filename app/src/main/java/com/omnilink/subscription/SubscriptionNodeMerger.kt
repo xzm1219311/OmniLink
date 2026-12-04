@@ -22,10 +22,14 @@ object SubscriptionNodeMerger {
         val retained = existing.filterNot { it.rawConfig[SubscriptionUpdater.SOURCE_KEY] == sourceId }
         val retainedIds = retained.mapTo(mutableSetOf()) { it.id }
 
+        fun hasSameConfig(previous: Node, incoming: Node): Boolean =
+            previous.copy(
+                status = incoming.status,
+                rawConfig = previous.rawConfig - SubscriptionUpdater.SOURCE_KEY
+            ) == incoming
+
         val updated = incomingUnique.count { incoming ->
-            previousOwned[incoming.id]?.let { previous ->
-                previous.copy(rawConfig = previous.rawConfig - SubscriptionUpdater.SOURCE_KEY) != incoming
-            } == true
+            previousOwned[incoming.id]?.let { previous -> !hasSameConfig(previous, incoming) } == true
         }
         var claimed = 0
         val incomingById = incomingUnique.associateBy { it.id }
@@ -42,7 +46,18 @@ object SubscriptionNodeMerger {
         }
         val added = incomingUnique
             .filterNot { it.id in retainedIds }
-            .map { it.copy(rawConfig = it.rawConfig + (SubscriptionUpdater.SOURCE_KEY to sourceId)) }
+            .map { incoming ->
+                val previous = previousOwned[incoming.id]
+                val status = if (previous != null && hasSameConfig(previous, incoming)) {
+                    previous.status
+                } else {
+                    incoming.status
+                }
+                incoming.copy(
+                    status = status,
+                    rawConfig = incoming.rawConfig + (SubscriptionUpdater.SOURCE_KEY to sourceId)
+                )
+            }
         val merged = retainedWithClaims + added
         return SubscriptionMergeResult(
             nodes = merged,
