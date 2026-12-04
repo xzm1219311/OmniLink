@@ -170,7 +170,11 @@ object SubscriptionParser {
             password = map.text("password"),
             cipher = map.text("cipher"),
             uuid = map.text("uuid"),
-            alterId = map.number("alterId") ?: map.number("alter-id"),
+            alterId = when {
+                map.containsKey("alterId") -> map.number("alterId") ?: error("alterId 必须是有效整数")
+                map.containsKey("alter-id") -> map.number("alter-id") ?: error("alter-id 必须是有效整数")
+                else -> null
+            },
             // Clash "type" is the proxy protocol (ss/vmess/vless...), not its transport.
             network = map.text("network") ?: when {
                 map["ws-opts"] is Map<*, *> -> "ws"
@@ -280,6 +284,7 @@ object SubscriptionParser {
             password = map.text("password"),
             cipher = map.text("method"),
             uuid = map.text("uuid"),
+            alterId = map.number("alter_id"),
             network = transport?.text("type") ?: map.text("network"),
             tls = tls != null && tls["enabled"] != false,
             sni = tls?.text("server_name"),
@@ -361,7 +366,12 @@ object SubscriptionParser {
     }
 
     private fun Map<*, *>.text(key: String): String? = this[key]?.toString()?.takeIf(String::isNotBlank)
-    private fun Map<*, *>.number(key: String): Int? = this[key]?.toString()?.toDoubleOrNull()?.toInt()
+    private fun Map<*, *>.number(key: String): Int? {
+        val raw = this[key] ?: return null
+        val text = raw.toString().trim()
+        require(Regex("^-?\\d+$").matches(text)) { "$key 必须是有效整数，实际值：$text" }
+        return text.toIntOrNull() ?: error("$key 超出整数范围：$text")
+    }
     private fun Map<*, *>.bool(key: String): Boolean? = when (val value = this[key]) {
         is Boolean -> value
         null -> null
