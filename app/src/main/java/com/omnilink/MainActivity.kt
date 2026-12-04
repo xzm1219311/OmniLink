@@ -231,7 +231,15 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         }) { padding ->
             Box(Modifier.fillMaxSize()) {
                 if (selected != "壁纸" && wallpaperSettings.items.isNotEmpty()) {
-                    WallpaperBackground(wallpaperSettings, Modifier.fillMaxSize())
+                    WallpaperBackground(
+                        settings = wallpaperSettings,
+                        modifier = Modifier.fillMaxSize(),
+                        onSelectedIndexChange = { nextIndex ->
+                            if (wallpaperSettings.selectedIndex != nextIndex) {
+                                saveWallpaperSettings(wallpaperSettings.copy(selectedIndex = nextIndex))
+                            }
+                        }
+                    )
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.16f)))
                 } else {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
