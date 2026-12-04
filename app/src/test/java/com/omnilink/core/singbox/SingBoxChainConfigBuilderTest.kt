@@ -46,6 +46,24 @@ class SingBoxChainConfigBuilderTest {
         assertTrue(json.contains("\"final\":\"chain-hop-3-auto\""))
     }
 
+    @Test fun appliesCustomProbeUrlIntervalAndTolerance() {
+        val nodes = listOf(node("a", "a.example"), node("b", "b.example"))
+        val custom = profile(
+            ChainHop("入口", listOf("a")),
+            ChainHop("出口", listOf("b"))
+        ).copy(
+            testUrl = "https://cp.cloudflare.com/generate_204",
+            interval = "1m",
+            tolerance = 125
+        )
+        val result = SingBoxChainConfigBuilder.build(nodes, custom)
+        assertTrue(result is SingBoxBuildResult.Success)
+        val json = (result as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"url\":\"https://cp.cloudflare.com/generate_204\""))
+        assertTrue(json.contains("\"interval\":\"1m\""))
+        assertTrue(json.contains("\"tolerance\":125"))
+    }
+
     @Test fun rejectsUnsafeProbeUrls() {
         val nodes = listOf(node("a", "a.example"), node("b", "b.example"))
         val invalidUrls = listOf(
