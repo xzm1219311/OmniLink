@@ -26,9 +26,12 @@ class SingBoxChainConfigBuilderTest {
         assertTrue(json.contains("\"tag\":\"chain-hop-2-auto\""))
         assertTrue(json.contains("\"detour\":\"chain-hop-1-auto\""))
         assertTrue(json.contains("\"final\":\"chain-hop-2-auto\""))
-        assertTrue(json.contains("\"interrupt_exist_connections\":true"))
+        assertTrue(json.contains("\"interrupt_exist_connections\":false"))
         assertTrue(json.contains("\"tag\":\"dns-remote\""))
         assertTrue(json.contains("\"detour\":\"chain-hop-2-auto\""))
+        assertTrue(json.contains("\"domain_resolver\":\"dns-direct\""))
+        assertTrue(json.contains("\"interval\":\"3m\""))
+        assertTrue(json.contains("\"interval\":\"5m\""))
         assertTrue(json.contains("\"action\":\"hijack-dns\""))
     }
 
@@ -44,6 +47,7 @@ class SingBoxChainConfigBuilderTest {
         assertTrue(json.contains("\"detour\":\"chain-hop-1-auto\""))
         assertTrue(json.contains("\"detour\":\"chain-hop-2-auto\""))
         assertTrue(json.contains("\"final\":\"chain-hop-3-auto\""))
+        assertTrue(json.contains("\"interval\":\"10m\""))
     }
 
     @Test fun buildsMaximumFiveHopChainWithSequentialDetours() {
@@ -101,6 +105,8 @@ class SingBoxChainConfigBuilderTest {
         listOf(
             base.copy(interval = "15s"),
             base.copy(tolerance = -1),
+            base.copy(tolerance = 0),
+            base.copy(tolerance = 50),
             base.copy(tolerance = 0),
             base.copy(tolerance = 50),
             base.copy(tolerance = 1001),
