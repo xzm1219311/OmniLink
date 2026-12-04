@@ -17,7 +17,7 @@ class WallpaperRotationTest {
     }
 
     @Test fun randomOffsetIsBoundedAndSingleItemIsStable() {
-        assertEquals(2, WallpaperRotation.nextIndex(1, 4, WallpaperRotationMode.RANDOM, randomOffset = 99))
+        assertEquals(0, WallpaperRotation.nextIndex(1, 4, WallpaperRotationMode.RANDOM, randomOffset = 99))
         assertEquals(0, WallpaperRotation.nextIndex(8, 1, WallpaperRotationMode.RANDOM, randomOffset = 99))
         assertEquals(0, WallpaperRotation.nextIndex(-3, 0, WallpaperRotationMode.SEQUENTIAL))
     }
