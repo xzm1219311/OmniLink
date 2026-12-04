@@ -2,6 +2,10 @@ package com.omnilink.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +28,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import android.content.Intent
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.omnilink.core.singbox.RoutingAction
@@ -34,8 +40,24 @@ import com.omnilink.core.singbox.RoutingPolicy
 import com.omnilink.core.singbox.RoutingRule
 import com.omnilink.core.singbox.SingBoxRoutingBuilder
 
+private data class InstalledAppChoice(val packageName: String, val label: String)
+
 @Composable
 fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy) -> Unit) {
+    val context = LocalContext.current
+    val installedApps = remember(context) {
+        val packageManager = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        packageManager.queryIntentActivities(launcherIntent, 0)
+            .mapNotNull { info ->
+                val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
+                InstalledAppChoice(packageName, info.loadLabel(packageManager).toString())
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+    var choosingApp by remember { mutableStateOf(false) }
     var addingRule by remember { mutableStateOf(false) }
     var draftValue by remember { mutableStateOf("") }
     var draftType by remember { mutableStateOf(RoutingMatchType.DOMAIN_SUFFIX) }
@@ -140,6 +162,35 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
         }
     }
 
+    if (choosingApp) {
+        AlertDialog(
+            onDismissRequest = { choosingApp = false },
+            title = { Text("选择已安装应用") },
+            text = {
+                if (installedApps.isEmpty()) {
+                    Text("没有找到可选择的应用")
+                } else {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                        items(installedApps, key = { it.packageName }) { app ->
+                            ListItem(
+                                headlineContent = { Text(app.label) },
+                                supportingContent = { Text(app.packageName) },
+                                modifier = Modifier.clickable {
+                                    draftValue = app.packageName
+                                    validationError = null
+                                    choosingApp = false
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { choosingApp = false }) { Text("关闭") }
+            }
+        )
+    }
+
     if (addingRule) {
         AlertDialog(
             onDismissRequest = { addingRule = false },
@@ -170,6 +221,11 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (draftType == RoutingMatchType.PACKAGE_NAME) {
+                        TextButton(onClick = { choosingApp = true }) {
+                            Text("从已安装应用中选择")
+                        }
+                    }
                     Text("匹配后", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = draftAction == RoutingAction.PROXY, onClick = { draftAction = RoutingAction.PROXY }, label = { Text("走代理") })
