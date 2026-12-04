@@ -61,7 +61,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
     var vpnMessage by remember { mutableStateOf<String?>(null) }
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
-    val savedChain = remember { chainStore.load() }
+    val savedChain = remember { chainStore.load(nodes.map { it.id }.toSet()) }
     val firstHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.first) } }
     val secondHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.second) } }
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }

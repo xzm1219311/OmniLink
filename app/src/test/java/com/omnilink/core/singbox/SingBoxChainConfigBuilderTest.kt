@@ -11,10 +11,14 @@ class SingBoxChainConfigBuilderTest {
         uuid = "123e4567-e89b-12d3-a456-426614174000", tls = true
     )
 
+    private fun profile(vararg hops: ChainHop) = ProxyChainProfile(hops = hops.toList())
+
     @Test fun buildsTwoHopAutoFailoverChain() {
         val nodes = listOf(node("a", "a.example"), node("b", "b.example"), node("c", "c.example"))
-        val profile = ProxyChainProfile(hops = listOf(ChainHop("入口候选", listOf("a", "b")), ChainHop("出口候选", listOf("c"))))
-        val result = SingBoxChainConfigBuilder.build(nodes, profile)
+        val result = SingBoxChainConfigBuilder.build(nodes, profile(
+            ChainHop("入口候选", listOf("a", "b")),
+            ChainHop("出口候选", listOf("c"))
+        ))
         assertTrue(result is SingBoxBuildResult.Success)
         val json = (result as SingBoxBuildResult.Success).json
         assertTrue(json.contains("\"type\":\"urltest\""))
@@ -25,21 +29,82 @@ class SingBoxChainConfigBuilderTest {
         assertTrue(json.contains("\"interrupt_exist_connections\":true"))
     }
 
+    @Test fun buildsThreeHopChainWithSequentialDetours() {
+        val nodes = listOf(node("a", "a.example"), node("b", "b.example"), node("c", "c.example"))
+        val result = SingBoxChainConfigBuilder.build(nodes, profile(
+            ChainHop("第一跳", listOf("a")),
+            ChainHop("第二跳", listOf("b")),
+            ChainHop("第三跳", listOf("c"))
+        ))
+        assertTrue(result is SingBoxBuildResult.Success)
+        val json = (result as SingBoxBuildResult.Success).json
+        assertTrue(json.contains("\"detour\":\"chain-hop-1-auto\""))
+        assertTrue(json.contains("\"detour\":\"chain-hop-2-auto\""))
+        assertTrue(json.contains("\"final\":\"chain-hop-3-auto\""))
+    }
+
+    @Test fun rejectsUnsafeProbeUrls() {
+        val nodes = listOf(node("a", "a.example"), node("b", "b.example"))
+        val invalidUrls = listOf(
+            "http://probe.example/204",
+            "https:///missing-host",
+            "https://user:pass@probe.example/204",
+            "https://probe.example/204#fragment",
+            "not a url"
+        )
+        invalidUrls.forEach { url ->
+            val result = SingBoxChainConfigBuilder.build(
+                nodes,
+                profile(ChainHop("入口", listOf("a")), ChainHop("出口", listOf("b"))).copy(testUrl = url)
+            )
+            assertTrue("Expected URL to be rejected: $url", result is SingBoxBuildResult.Unsupported)
+        }
+    }
+
+    @Test fun rejectsInvalidCandidateGraph() {
+        val nodes = listOf(node("a", "a.example"), node("b", "b.example"))
+        val duplicateInSameHop = SingBoxChainConfigBuilder.build(nodes, profile(
+            ChainHop("入口", listOf("a", "a")), ChainHop("出口", listOf("b"))
+        ))
+        assertTrue(duplicateInSameHop is SingBoxBuildResult.Unsupported)
+
+        val blankId = SingBoxChainConfigBuilder.build(nodes, profile(
+            ChainHop("入口", listOf("")), ChainHop("出口", listOf("b"))
+        ))
+        assertTrue(blankId is SingBoxBuildResult.Unsupported)
+
+        val tooManyHops = SingBoxChainConfigBuilder.build(nodes, profile(
+            ChainHop("1", listOf("a")), ChainHop("2", listOf("b")),
+            ChainHop("3", listOf("c")), ChainHop("4", listOf("d")),
+            ChainHop("5", listOf("e")), ChainHop("6", listOf("f"))
+        ))
+        assertTrue(tooManyHops is SingBoxBuildResult.Unsupported)
+    }
+
+    @Test fun rejectsDuplicateNodeIdsInStoredNodeList() {
+        val duplicate = node("a", "a.example")
+        val result = SingBoxChainConfigBuilder.build(
+            listOf(duplicate, duplicate.copy(server = "other.example")),
+            profile(ChainHop("入口", listOf("a")), ChainHop("出口", listOf("b")))
+        )
+        assertTrue(result is SingBoxBuildResult.Unsupported)
+    }
+
     @Test fun rejectsLessThanTwoHops() {
-        val result = SingBoxChainConfigBuilder.build(listOf(node("a", "a.example")), ProxyChainProfile(hops = listOf(ChainHop("入口", listOf("a")))))
+        val result = SingBoxChainConfigBuilder.build(listOf(node("a", "a.example")), profile(ChainHop("入口", listOf("a"))))
         assertTrue(result is SingBoxBuildResult.Unsupported)
     }
 
     @Test fun rejectsDuplicateNodeAcrossHops() {
         val n = node("a", "a.example")
-        val result = SingBoxChainConfigBuilder.build(listOf(n), ProxyChainProfile(hops = listOf(ChainHop("入口", listOf("a")), ChainHop("出口", listOf("a")))))
+        val result = SingBoxChainConfigBuilder.build(listOf(n), profile(ChainHop("入口", listOf("a")), ChainHop("出口", listOf("a"))))
         assertTrue(result is SingBoxBuildResult.Unsupported)
     }
 
     @Test fun rejectsUnknownNodeAndEmptyHop() {
-        val missing = SingBoxChainConfigBuilder.build(emptyList(), ProxyChainProfile(hops = listOf(ChainHop("入口", listOf("missing")), ChainHop("出口", listOf("other")))))
+        val missing = SingBoxChainConfigBuilder.build(emptyList(), profile(ChainHop("入口", listOf("missing")), ChainHop("出口", listOf("other"))))
         assertTrue(missing is SingBoxBuildResult.Unsupported)
-        val empty = SingBoxChainConfigBuilder.build(emptyList(), ProxyChainProfile(hops = listOf(ChainHop("入口", emptyList()), ChainHop("出口", listOf("x")))))
+        val empty = SingBoxChainConfigBuilder.build(emptyList(), profile(ChainHop("入口", emptyList()), ChainHop("出口", listOf("x"))))
         assertTrue(empty is SingBoxBuildResult.Unsupported)
     }
 }

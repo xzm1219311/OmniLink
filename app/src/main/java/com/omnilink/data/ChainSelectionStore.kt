@@ -7,11 +7,19 @@ class ChainSelectionStore(context: Context) {
     private val prefs = context.getSharedPreferences("omnilink_chain_selection", Context.MODE_PRIVATE)
     data class Saved(val first: List<String>, val second: List<String>, val enabled: Boolean)
 
-    fun load() = Saved(
-        prefs.getString(KEY_FIRST, "").orEmpty().split('|').filter(String::isNotBlank),
-        prefs.getString(KEY_SECOND, "").orEmpty().split('|').filter(String::isNotBlank),
-        prefs.getBoolean(KEY_ENABLED, false)
-    )
+    fun load(validNodeIds: Set<String>? = null): Saved {
+        val first = prefs.getString(KEY_FIRST, "").orEmpty().split('|').filter(String::isNotBlank)
+        val second = prefs.getString(KEY_SECOND, "").orEmpty().split('|').filter(String::isNotBlank)
+        val enabled = prefs.getBoolean(KEY_ENABLED, false)
+        if (validNodeIds == null) return Saved(first, second, enabled)
+
+        val validFirst = first.filter { it in validNodeIds }
+        val validSecond = second.filter { it in validNodeIds && it !in validFirst }
+        if (validFirst != first || validSecond != second) {
+            save(validFirst, validSecond, enabled)
+        }
+        return Saved(validFirst, validSecond, enabled)
+    }
 
     fun save(first: List<String>, second: List<String>, enabled: Boolean) {
         prefs.edit()
