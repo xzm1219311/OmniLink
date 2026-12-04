@@ -33,6 +33,7 @@ import com.omnilink.data.SubscriptionProfile
 import com.omnilink.data.SubscriptionStore
 import com.omnilink.subscription.SubscriptionRefreshResult
 import com.omnilink.subscription.SubscriptionUpdater
+import com.omnilink.subscription.SubscriptionNodeMerger
 import kotlinx.coroutines.launch
 import java.net.URI
 import java.util.UUID
