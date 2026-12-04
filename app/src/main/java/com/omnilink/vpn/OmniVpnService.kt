@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Process
 import android.os.ParcelFileDescriptor
+import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Log
 import io.nekohasekai.libbox.*
 import java.net.NetworkInterface as JavaNetworkInterface
@@ -45,7 +46,8 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var commandServer: CommandServer? = null
     @Volatile private var stopRequested = false
     private var tunInterface: ParcelFileDescriptor? = null
-    private var stopping = false
+    @Volatile private var stopping = false
+    private val startupInProgress = AtomicBoolean(false)
     @Volatile private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var defaultNetworkListener: InterfaceUpdateListener? = null
     @Volatile private var defaultNetwork: android.net.Network? = null
@@ -66,7 +68,7 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (commandServer != null) return START_NOT_STICKY
+        if (commandServer != null || !startupInProgress.compareAndSet(false, true)) return START_NOT_STICKY
         stopRequested = false
         startForeground(NOTIFICATION_ID, notification("正在启动代理"))
         publish(this, STATE_STARTING)
@@ -95,9 +97,13 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 runCatching { commandServer?.close() }
                 commandServer = null
                 closeTun()
-                publish(this, STATE_ERROR, e.message ?: "sing-box 启动失败")
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                if (!stopRequested) {
+                    publish(this, STATE_ERROR, e.message ?: "sing-box 启动失败")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
+            } finally {
+                startupInProgress.set(false)
             }
         }.start()
         return START_NOT_STICKY
