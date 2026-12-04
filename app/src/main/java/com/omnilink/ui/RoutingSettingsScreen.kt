@@ -58,6 +58,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
             .sortedBy { it.label.lowercase() }
     }
     var choosingApp by remember { mutableStateOf(false) }
+    var appSearch by remember { mutableStateOf("") }
     var addingRule by remember { mutableStateOf(false) }
     var draftValue by remember { mutableStateOf("") }
     var draftType by remember { mutableStateOf(RoutingMatchType.DOMAIN_SUFFIX) }
@@ -167,21 +168,34 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
             onDismissRequest = { choosingApp = false; addingRule = true },
             title = { Text("选择已安装应用") },
             text = {
-                if (installedApps.isEmpty()) {
-                    Text("没有找到可选择的应用")
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                        items(installedApps, key = { it.packageName }) { app ->
-                            ListItem(
-                                headlineContent = { Text(app.label) },
-                                supportingContent = { Text(app.packageName) },
-                                modifier = Modifier.clickable {
-                                    draftValue = app.packageName
-                                    validationError = null
-                                    choosingApp = false
-                                    addingRule = true
-                                }
-                            )
+                val visibleApps = installedApps.filter { app ->
+                    app.label.contains(appSearch, ignoreCase = true) ||
+                        app.packageName.contains(appSearch, ignoreCase = true)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = appSearch,
+                        onValueChange = { appSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("搜索应用名称或包名") }
+                    )
+                    if (visibleApps.isEmpty()) {
+                        Text(if (installedApps.isEmpty()) "没有找到可选择的应用" else "没有匹配的应用")
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                            items(visibleApps, key = { it.packageName }) { app ->
+                                ListItem(
+                                    headlineContent = { Text(app.label) },
+                                    supportingContent = { Text(app.packageName) },
+                                    modifier = Modifier.clickable {
+                                        draftValue = app.packageName
+                                        validationError = null
+                                        choosingApp = false
+                                        addingRule = true
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -223,7 +237,7 @@ fun RoutingSettingsScreen(policy: RoutingPolicy, onPolicyChange: (RoutingPolicy)
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (draftType == RoutingMatchType.PACKAGE_NAME) {
-                        TextButton(onClick = { addingRule = false; choosingApp = true }) {
+                        TextButton(onClick = { appSearch = ""; addingRule = false; choosingApp = true }) {
                             Text("从已安装应用中选择")
                         }
                     }
