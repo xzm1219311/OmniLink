@@ -88,12 +88,12 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     val savedChain = remember { chainStore.load() }
     val hopSelections = remember {
         mutableStateListOf<androidx.compose.runtime.snapshots.SnapshotStateList<String>>().apply {
-            savedChain.hops.forEach { candidates ->
+            savedChain.hops.take(5).forEach { candidates ->
                 add(mutableStateListOf<String>().apply { addAll(candidates) })
             }
+            while (size < 2) add(mutableStateListOf())
         }
     }
-    while (hopSelections.size < 2) hopSelections.add(mutableStateListOf())
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
     var chainTestUrl by remember { mutableStateOf(savedChain.testUrl) }
     var chainInterval by remember { mutableStateOf(savedChain.interval) }
