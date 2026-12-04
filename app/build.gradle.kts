@@ -35,6 +35,9 @@ dependencies {
     // Safe YAML 1.1/JSON-subset parser for Clash, mihomo, sing-box and SIP008.
     implementation("org.yaml:snakeyaml:2.4")
 
+    // Android sing-box binding. libbox is GPL-3.0-or-later and ships native ABIs.
+    implementation("com.github.singbox-android:libbox:1.14.7")
+
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
