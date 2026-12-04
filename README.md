@@ -26,3 +26,16 @@ Open in Android Studio with JDK 17, sync Gradle, then build the debug variant.
 5. Third-party binaries require license review, notices, ABI coverage, and reproducible build documentation before bundling.
 
 Application source license: Apache-2.0. Third-party components retain their own licenses.
+
+
+## Subscription parser module (Phase 2)
+
+The first parser milestone is implemented in `app/src/main/java/com/omnilink/parser`:
+
+- Input formats: Clash YAML, mihomo-flavoured YAML (with a conservative detector), sing-box JSON, SIP008 JSON, V2Ray Base64 URI lists, and plain URI lists.
+- URI adapters: SS (including Base64 credentials), VMess, VLESS, Trojan, Hysteria, Hysteria2, TUIC, SOCKS4/5, HTTP(S), WireGuard, SSH, AnyTLS, and ShadowTLS.
+- Import reports distinguish parsed nodes, explicitly skipped protocols, and malformed entries. SSR, Snell, Mieru, SSTP, OpenVPN, and OpenConnect are not silently discarded.
+- Source-specific fields are retained in `Node.rawConfig`; this milestone does not claim that every protocol is ready to connect.
+- Parser tests cover representative URI, YAML, JSON, Base64, unsupported-protocol, and malformed-input cases.
+
+The parser consumes subscription text supplied by a caller. HTTP fetching, persistence, complete mihomo extension semantics, and core-specific outbound conversion remain separate milestones.
