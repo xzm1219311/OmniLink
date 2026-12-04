@@ -28,29 +28,23 @@ data class SubscriptionProfile(
 class SubscriptionStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("omnilink_subscriptions", Context.MODE_PRIVATE)
 
-    fun load(): List<SubscriptionProfile> = runCatching {
+    fun load(): List<SubscriptionProfile> {
         val encrypted = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
-        val array = JSONArray(decrypt(encrypted))
-        buildList {
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val id = item.optString("id").takeIf(String::isNotBlank) ?: continue
-                val url = item.optString("url").takeIf(String::isNotBlank) ?: continue
-                add(SubscriptionProfile(
-                    id = id,
-                    name = item.optString("name").ifBlank { "订阅" },
-                    url = url,
-                    autoUpdate = item.optBoolean("autoUpdate", true),
-                    intervalMinutes = item.optInt("intervalMinutes", 60).coerceIn(15, 1440),
-                    lastUpdatedAt = item.optLong("lastUpdatedAt", 0L),
-                    lastStatus = item.optString("lastStatus", "尚未更新"),
-                    lastNodeCount = item.optInt("lastNodeCount", 0).coerceAtLeast(0)
-                ))
-            }
+        return try {
+            decodeProfiles(decrypt(encrypted))
+        } catch (error: Exception) {
+            throw IllegalStateException("订阅数据解密或解析失败；为保护原订阅，已阻止自动清空或覆盖", error)
         }
-    }.getOrDefault(emptyList())
+    }
 
     fun save(profiles: List<SubscriptionProfile>) {
+        prefs.getString(KEY_PROFILES, null)?.let { existing ->
+            try {
+                decodeProfiles(decrypt(existing))
+            } catch (error: Exception) {
+                throw IllegalStateException("现有订阅数据无法读取；为保护原数据，已阻止覆盖", error)
+            }
+        }
         val array = JSONArray()
         profiles.distinctBy { it.id }.forEach { profile ->
             array.put(JSONObject()
@@ -69,6 +63,27 @@ class SubscriptionStore(context: Context) {
     fun update(profile: SubscriptionProfile) {
         val profiles = load()
         save(if (profiles.any { it.id == profile.id }) profiles.map { if (it.id == profile.id) profile else it } else profiles + profile)
+    }
+
+    private fun decodeProfiles(plain: String): List<SubscriptionProfile> {
+        val array = JSONArray(plain)
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf(String::isNotBlank) ?: continue
+                val url = item.optString("url").takeIf(String::isNotBlank) ?: continue
+                add(SubscriptionProfile(
+                    id = id,
+                    name = item.optString("name").ifBlank { "订阅" },
+                    url = url,
+                    autoUpdate = item.optBoolean("autoUpdate", true),
+                    intervalMinutes = item.optInt("intervalMinutes", 60).coerceIn(15, 1440),
+                    lastUpdatedAt = item.optLong("lastUpdatedAt", 0L),
+                    lastStatus = item.optString("lastStatus", "尚未更新"),
+                    lastNodeCount = item.optInt("lastNodeCount", 0).coerceAtLeast(0)
+                ))
+            }
+        }
     }
 
     private fun encrypt(value: String): String {

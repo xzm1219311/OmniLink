@@ -70,7 +70,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallpaperStore: WallpaperStore, routingStore: RoutingPolicyStore, subscriptionStore: SubscriptionStore) {
     var selected by remember { mutableStateOf("首页") }
-    val nodes = remember { mutableStateListOf<Node>().apply { addAll(store.load()) } }
+    val initialNodeLoad = remember { runCatching { store.load() } }
+    var storageError by remember { mutableStateOf(initialNodeLoad.exceptionOrNull()?.message) }
+    val nodes = remember { mutableStateListOf<Node>().apply { addAll(initialNodeLoad.getOrDefault(emptyList())) } }
     var showImport by remember { mutableStateOf(false) }
     var showManual by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -101,13 +103,18 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         secondHopIds.retainAll(validIds)
         chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
         if (selectedNodeId?.let { it in validIds } != true) selectedNodeId = updated.firstOrNull()?.id
+        storageError = null
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) replaceNodes(store.load())
+            if (event == Lifecycle.Event.ON_RESUME) {
+                runCatching { store.load() }
+                    .onSuccess(::replaceNodes)
+                    .onFailure { storageError = it.message ?: "节点存储不可用" }
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -116,6 +123,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     fun chainCandidateSupported(node: Node): Boolean =
         SingBoxConfigBuilder.buildOutbound(node) is SingBoxConfigBuilder.OutboundResult.Ready
     fun startSelectedProxy() {
+        if (storageError != null) { vpnMessage = "节点数据不可读取，已阻止连接和覆盖"; return }
         val built = if (chainEnabled) {
             SingBoxChainConfigBuilder.build(
                 nodes.toList(),
@@ -211,6 +219,9 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                     Text("Android 代理客户端 · 核心功能开发阶段",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                storageError?.let { error ->
+                    item { Text("存储保护：$error", color = MaterialTheme.colorScheme.error) }
+                }
                 if (selected == "首页") {
                     item {
                         Card {
@@ -250,15 +261,15 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                     item {
                         Text("节点管理", style = MaterialTheme.typography.titleLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { showImport = true }) {
+                            Button(onClick = { showImport = true }, enabled = storageError == null) {
                                 Icon(Icons.Default.ContentPaste, contentDescription = null)
                                 Spacer(Modifier.width(6.dp)); Text("导入链接")
                             }
-                            OutlinedButton(onClick = { showManual = true }) {
+                            OutlinedButton(onClick = { showManual = true }, enabled = storageError == null) {
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(6.dp)); Text("手动添加")
                             }
-                            OutlinedButton(onClick = { selected = "订阅" }) { Text("订阅管理") }
+                            OutlinedButton(onClick = { selected = "订阅" }, enabled = storageError == null) { Text("订阅管理") }
                         }
                     }
                     if (nodes.isEmpty()) {
@@ -272,12 +283,10 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                     leadingContent = { Icon(Icons.Default.Dns, contentDescription = null) },
                                     trailingContent = {
                                         IconButton(onClick = {
-                                            nodes.remove(node)
-                                            firstHopIds.remove(node.id)
-                                            secondHopIds.remove(node.id)
-                                            if (selectedNodeId == node.id) selectedNodeId = nodes.firstOrNull()?.id
-                                            store.save(nodes)
-                                            chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
+                                            val updated = nodes.filterNot { it.id == node.id }
+                                            runCatching { store.save(updated) }
+                                                .onSuccess { replaceNodes(updated) }
+                                                .onFailure { storageError = it.message ?: "节点保存失败" }
                                         }) { Icon(Icons.Default.Delete, contentDescription = "删除节点") }
                                     }
                                 )
@@ -381,11 +390,16 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                     }
                     result.onSuccess { parsed ->
                         var added = 0
-                        parsed.nodes.forEach { node ->
-                            if (nodes.none { it.id == node.id }) { nodes.add(node); added++; if (selectedNodeId == null) selectedNodeId = node.id }
+                        val newNodes = parsed.nodes.filterNot { candidate -> nodes.any { it.id == candidate.id } }
+                        added = newNodes.size
+                        if (newNodes.isNotEmpty()) {
+                            val updated = nodes.toList() + newNodes
+                            runCatching { store.save(updated) }
+                                .onSuccess { replaceNodes(updated) }
+                                .onFailure { storageError = it.message ?: "节点保存失败" }
                         }
-                        if (added > 0) store.save(nodes)
-                        message = "识别格式：${parsed.format}；新增 ${added} 个，跳过 ${parsed.skippedCount} 个，失败 ${parsed.failedCount} 个" +
+                        message = if (storageError != null) "节点数据未写入：${storageError}" else
+                            "识别格式：${parsed.format}；新增 ${added} 个，跳过 ${parsed.skippedCount} 个，失败 ${parsed.failedCount} 个" +
                             (parsed.errors.firstOrNull()?.let { "；首个错误：${it.reason}" } ?: "") +
                             (parsed.skipped.firstOrNull()?.let { "；跳过原因：${it.reason}" } ?: "")
                     }.onFailure {
@@ -402,11 +416,17 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         ManualNodeDialog(
             onDismiss = { showManual = false },
             onSave = { node ->
-                nodes.add(node)
-                if (selectedNodeId == null) selectedNodeId = node.id
-                store.save(nodes)
-                message = "已保存节点：${node.name}"
-                showManual = false
+                val updated = nodes.toList() + node
+                runCatching { store.save(updated) }
+                    .onSuccess {
+                        replaceNodes(updated)
+                        message = "已保存节点：${node.name}"
+                        showManual = false
+                    }
+                    .onFailure {
+                        storageError = it.message ?: "节点保存失败"
+                        message = "节点未保存：${storageError}"
+                    }
             }
         )
     }

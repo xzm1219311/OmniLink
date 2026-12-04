@@ -49,7 +49,9 @@ fun SubscriptionManagerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var profiles by remember { mutableStateOf(subscriptionStore.load()) }
+    val initialProfileLoad = remember { runCatching { subscriptionStore.load() } }
+    var profiles by remember { mutableStateOf(initialProfileLoad.getOrDefault(emptyList())) }
+    var profileStoreError by remember { mutableStateOf(initialProfileLoad.exceptionOrNull()?.message) }
     var adding by remember { mutableStateOf(false) }
     var draftName by remember { mutableStateOf("") }
     var draftUrl by remember { mutableStateOf("") }
@@ -60,15 +62,20 @@ fun SubscriptionManagerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) profiles = subscriptionStore.load()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                runCatching { subscriptionStore.load() }
+                    .onSuccess { profiles = it; profileStoreError = null }
+                    .onFailure { profileStoreError = it.message ?: "订阅存储不可用" }
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun saveProfiles(next: List<SubscriptionProfile>) {
-        profiles = next
-        subscriptionStore.save(next)
+        runCatching { subscriptionStore.save(next) }
+            .onSuccess { profiles = next; profileStoreError = null }
+            .onFailure { profileStoreError = it.message ?: "订阅保存失败" }
     }
 
     fun refresh(profile: SubscriptionProfile) {
@@ -86,8 +93,10 @@ fun SubscriptionManagerScreen(
                     }
                 }
             } catch (error: Exception) {
-                SubscriptionUpdater.markFailure(context, profile, error.message ?: "更新异常")
-                profiles = subscriptionStore.load()
+                runCatching { SubscriptionUpdater.markFailure(context, profile, error.message ?: "更新异常") }
+                runCatching { subscriptionStore.load() }
+                    .onSuccess { profiles = it; profileStoreError = null }
+                    .onFailure { profileStoreError = it.message ?: "订阅存储不可用" }
             } finally {
                 busyIds = busyIds - profile.id
             }
@@ -98,6 +107,7 @@ fun SubscriptionManagerScreen(
         Text("订阅管理", style = MaterialTheme.typography.titleLarge)
         Text("订阅地址使用 Android Keystore 加密保存。自动更新由系统后台任务执行，通常需要网络可用和省电策略允许。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        profileStoreError?.let { Text("订阅存储保护：$it", color = MaterialTheme.colorScheme.error) }
         Button(onClick = {
             draftName = ""
             draftUrl = ""
@@ -105,7 +115,7 @@ fun SubscriptionManagerScreen(
             draftInterval = 60
             error = null
             adding = true
-        }) {
+        }, enabled = profileStoreError == null) {
             Icon(Icons.Default.Add, contentDescription = null)
             Text("添加订阅")
         }

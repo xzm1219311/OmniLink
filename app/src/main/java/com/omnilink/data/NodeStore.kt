@@ -15,13 +15,57 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Persists node profiles in app-private preferences with an Android Keystore AES-GCM key. */
 class NodeStore(context: Context) {
-    private val prefs = context.getSharedPreferences("omnilink_nodes", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences("omnilink_nodes", Context.MODE_PRIVATE)
 
-    fun load(): List<Node> = runCatching {
+    fun load(): List<Node> {
         val encrypted = prefs.getString(KEY_NODES, null) ?: return emptyList()
-        val plain = decrypt(encrypted)
+        return try {
+            decodeNodes(decrypt(encrypted))
+        } catch (error: Exception) {
+            throw IllegalStateException("节点数据解密或解析失败；为保护原数据，已阻止自动清空或覆盖", error)
+        }
+    }
+
+    fun save(nodes: List<Node>) {
+        prefs.getString(KEY_NODES, null)?.let { existing ->
+            try {
+                decodeNodes(decrypt(existing))
+            } catch (error: Exception) {
+                throw IllegalStateException("现有节点数据无法读取；为保护原数据，已阻止覆盖", error)
+            }
+        }
+        val array = JSONArray()
+        nodes.forEach { node ->
+            val raw = JSONObject()
+            node.rawConfig.forEach { (key, value) -> raw.put(key, value) }
+            val item = JSONObject()
+                .put("id", node.id)
+                .put("name", node.name)
+                .put("protocol", node.protocol.name)
+                .put("server", node.server)
+                .put("port", node.port)
+                .put("tls", node.tls)
+                .put("rawConfig", raw)
+                .put("status", node.status)
+            node.username?.let { item.put("username", it) }
+            node.password?.let { item.put("password", it) }
+            node.cipher?.let { item.put("cipher", it) }
+            node.uuid?.let { item.put("uuid", it) }
+            node.alterId?.let { item.put("alterId", it) }
+            node.network?.let { item.put("network", it) }
+            node.sni?.let { item.put("sni", it) }
+            node.fingerprint?.let { item.put("fingerprint", it) }
+            node.flow?.let { item.put("flow", it) }
+            node.udp?.let { item.put("udp", it) }
+            node.rawUri?.let { item.put("rawUri", it) }
+            array.put(item)
+        }
+        prefs.edit().putString(KEY_NODES, encrypt(array.toString())).apply()
+    }
+
+    private fun decodeNodes(plain: String): List<Node> {
         val array = JSONArray(plain)
-        buildList {
+        return buildList {
             for (index in 0 until array.length()) {
                 val item = array.getJSONObject(index)
                 val raw = item.optJSONObject("rawConfig") ?: JSONObject()
@@ -51,37 +95,6 @@ class NodeStore(context: Context) {
                 ))
             }
         }
-    }.getOrDefault(emptyList())
-
-    fun save(nodes: List<Node>) {
-        val array = JSONArray()
-        nodes.forEach { node ->
-            val raw = JSONObject()
-            node.rawConfig.forEach { (key, value) -> raw.put(key, value) }
-            val item = JSONObject()
-                .put("id", node.id)
-                .put("name", node.name)
-                .put("protocol", node.protocol.name)
-                .put("server", node.server)
-                .put("port", node.port)
-                .put("tls", node.tls)
-                .put("rawConfig", raw)
-                .put("status", node.status)
-            node.username?.let { item.put("username", it) }
-            node.password?.let { item.put("password", it) }
-            node.cipher?.let { item.put("cipher", it) }
-            node.uuid?.let { item.put("uuid", it) }
-            node.alterId?.let { item.put("alterId", it) }
-            node.network?.let { item.put("network", it) }
-            node.sni?.let { item.put("sni", it) }
-            node.fingerprint?.let { item.put("fingerprint", it) }
-            node.flow?.let { item.put("flow", it) }
-            node.udp?.let { item.put("udp", it) }
-            node.rawUri?.let { item.put("rawUri", it) }
-            array.put(item)
-        }
-        val encrypted = encrypt(array.toString())
-        prefs.edit().putString(KEY_NODES, encrypted).apply()
     }
 
     private fun encrypt(value: String): String {
