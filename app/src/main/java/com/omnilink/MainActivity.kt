@@ -68,6 +68,8 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val selectedNode = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+    fun chainCandidateSupported(node: Node): Boolean =
+        SingBoxConfigBuilder.buildOutbound(node) is SingBoxConfigBuilder.OutboundResult.Ready
     fun startSelectedProxy() {
         val built = if (chainEnabled) {
             SingBoxChainConfigBuilder.build(
@@ -247,10 +249,11 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Column(Modifier.weight(1f)) {
                                         Text(node.name)
-                                        Text("${node.protocol.name} · ${node.server}:${node.port}", style = MaterialTheme.typography.bodySmall)
+                                        Text("${node.protocol.name} · ${node.server}:${node.port}" + if (chainCandidateSupported(node)) "" else " · 当前核心暂不支持", style = MaterialTheme.typography.bodySmall)
                                     }
-                                    Checkbox(checked = node.id in firstHopIds, onCheckedChange = { checked ->
+                                    Checkbox(enabled = chainCandidateSupported(node) && (node.id in firstHopIds || firstHopIds.size < 20), checked = node.id in firstHopIds, onCheckedChange = { checked ->
                                         if (checked) {
+                                            if (firstHopIds.size >= 20) { vpnMessage = "每一跳最多选择 20 个候选节点"; return@Checkbox }
                                             secondHopIds.remove(node.id)
                                             if (node.id !in firstHopIds) firstHopIds.add(node.id)
                                         } else firstHopIds.remove(node.id)
@@ -270,10 +273,11 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Column(Modifier.weight(1f)) {
                                         Text(node.name)
-                                        Text("${node.protocol.name} · ${node.server}:${node.port}", style = MaterialTheme.typography.bodySmall)
+                                        Text("${node.protocol.name} · ${node.server}:${node.port}" + if (chainCandidateSupported(node)) "" else " · 当前核心暂不支持", style = MaterialTheme.typography.bodySmall)
                                     }
-                                    Checkbox(checked = node.id in secondHopIds, onCheckedChange = { checked ->
+                                    Checkbox(enabled = chainCandidateSupported(node) && (node.id in secondHopIds || secondHopIds.size < 20), checked = node.id in secondHopIds, onCheckedChange = { checked ->
                                         if (checked) {
+                                            if (secondHopIds.size >= 20) { vpnMessage = "每一跳最多选择 20 个候选节点"; return@Checkbox }
                                             firstHopIds.remove(node.id)
                                             if (node.id !in secondHopIds) secondHopIds.add(node.id)
                                         } else secondHopIds.remove(node.id)

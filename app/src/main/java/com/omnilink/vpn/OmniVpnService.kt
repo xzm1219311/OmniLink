@@ -5,8 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
-import android.net.IpPrefix
-import android.content.pm.PackageManager.NameNotFoundException
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.system.OsConstants
@@ -162,76 +160,16 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         check(prepare(this) == null) { "Android VPN permission is missing" }
         val builder = Builder().setSession("OmniLink").setMtu(options.mtu)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
-
-        val ipv4 = options.inet4Address
-        while (ipv4.hasNext()) {
-            val address = ipv4.next()
-            builder.addAddress(address.address(), address.prefix())
-        }
-        val ipv6 = options.inet6Address
-        while (ipv6.hasNext()) {
-            val address = ipv6.next()
-            builder.addAddress(address.address(), address.prefix())
-        }
-
+        val v4 = options.inet4Address
+        while (v4.hasNext()) { val item = v4.next(); builder.addAddress(item.address(), item.prefix()) }
+        val v6 = options.inet6Address
+        while (v6.hasNext()) { val item = v6.next(); builder.addAddress(item.address(), item.prefix()) }
         if (options.autoRoute) {
-            if (options.dnsMode.value != Libbox.DNSModeDisabled) {
-                val dns = options.dnsServerAddress
-                while (dns.hasNext()) builder.addDnsServer(dns.next())
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val ipv4Routes = options.inet4RouteAddress
-                if (ipv4Routes.hasNext()) {
-                    while (ipv4Routes.hasNext()) builder.addRoute(IpPrefix(ipv4Routes.next()))
-                } else if (options.inet4Address.hasNext()) {
-                    builder.addRoute("0.0.0.0", 0)
-                }
-
-                val ipv6Routes = options.inet6RouteAddress
-                if (ipv6Routes.hasNext()) {
-                    while (ipv6Routes.hasNext()) builder.addRoute(IpPrefix(ipv6Routes.next()))
-                } else if (options.inet6Address.hasNext()) {
-                    builder.addRoute("::", 0)
-                }
-
-                val ipv4Excludes = options.inet4RouteExcludeAddress
-                while (ipv4Excludes.hasNext()) builder.excludeRoute(IpPrefix(ipv4Excludes.next()))
-                val ipv6Excludes = options.inet6RouteExcludeAddress
-                while (ipv6Excludes.hasNext()) builder.excludeRoute(IpPrefix(ipv6Excludes.next()))
-            } else {
-                val ipv4Routes = options.inet4RouteRange
-                while (ipv4Routes.hasNext()) {
-                    val address = ipv4Routes.next()
-                    builder.addRoute(address.address(), address.prefix())
-                }
-                val ipv6Routes = options.inet6RouteRange
-                while (ipv6Routes.hasNext()) {
-                    val address = ipv6Routes.next()
-                    builder.addRoute(address.address(), address.prefix())
-                }
-            }
-
-            val includedApps = options.includePackage
-            while (includedApps.hasNext()) {
-                val packageName = includedApps.next()
-                try {
-                    builder.addAllowedApplication(packageName)
-                } catch (e: NameNotFoundException) {
-                    Log.w("OmniLinkVPN", "忽略不存在的允许应用：$packageName", e)
-                }
-            }
-            val excludedApps = options.excludePackage
-            while (excludedApps.hasNext()) {
-                val packageName = excludedApps.next()
-                try {
-                    builder.addDisallowedApplication(packageName)
-                } catch (e: NameNotFoundException) {
-                    Log.w("OmniLinkVPN", "忽略不存在的排除应用：$packageName", e)
-                }
-            }
+            val dns = options.dnsServerAddress
+            while (dns.hasNext()) builder.addDnsServer(dns.next())
+            builder.addRoute("0.0.0.0", 0)
+            builder.addRoute("::", 0)
         }
-
         val pfd = builder.establish() ?: error("Android refused to establish the VPN TUN")
         closeTun()
         tunInterface = pfd
