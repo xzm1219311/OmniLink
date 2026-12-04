@@ -101,6 +101,8 @@ class SingBoxChainConfigBuilderTest {
         listOf(
             base.copy(interval = "15s"),
             base.copy(tolerance = -1),
+            base.copy(tolerance = 0),
+            base.copy(tolerance = 50),
             base.copy(tolerance = 1001),
             base.copy(name = " ")
         ).forEach { invalid ->
@@ -128,6 +130,17 @@ class SingBoxChainConfigBuilderTest {
             ChainHop("5", listOf("e")), ChainHop("6", listOf("f"))
         ))
         assertTrue(tooManyHops is SingBoxBuildResult.Unsupported)
+    }
+
+    @Test fun rejectsSamePhysicalEndpointWithDifferentSubscriptionIdsAcrossHops() {
+        val first = node("provider-a-id", "SAME.example")
+        val duplicate = first.copy(id = "provider-b-id", name = "renamed", server = "same.example.")
+        val result = SingBoxChainConfigBuilder.build(
+            listOf(first, duplicate),
+            profile(ChainHop("入口", listOf(first.id)), ChainHop("出口", listOf(duplicate.id)))
+        )
+        assertTrue(result is SingBoxBuildResult.Unsupported)
+        assertTrue((result as SingBoxBuildResult.Unsupported).reason.contains("重复物理节点"))
     }
 
     @Test fun rejectsDuplicateNodeIdsInStoredNodeList() {
