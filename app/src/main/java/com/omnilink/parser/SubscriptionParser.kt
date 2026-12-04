@@ -172,7 +172,12 @@ object SubscriptionParser {
             uuid = map.text("uuid"),
             alterId = map.number("alterId") ?: map.number("alter-id"),
             // Clash "type" is the proxy protocol (ss/vmess/vless...), not its transport.
-            network = map.text("network"),
+            network = map.text("network") ?: when {
+                map["ws-opts"] is Map<*, *> -> "ws"
+                map["grpc-opts"] is Map<*, *> -> "grpc"
+                map["http-upgrade-opts"] is Map<*, *> -> "httpupgrade"
+                else -> null
+            },
             tls = map.bool("tls") ?: (protocol == NodeProtocol.TROJAN || protocol == NodeProtocol.HYSTERIA2),
             sni = map.text("servername") ?: map.text("sni"),
             fingerprint = map.text("client-fingerprint"),
