@@ -2,6 +2,9 @@ package com.omnilink
 
 import android.app.Activity
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.Build
 import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -26,6 +30,9 @@ import com.omnilink.data.NodeProtocol
 import com.omnilink.data.NodeStore
 import com.omnilink.parser.SubscriptionParser
 import com.omnilink.parser.SubscriptionFetcher
+import com.omnilink.core.singbox.SingBoxBuildResult
+import com.omnilink.core.singbox.SingBoxConfigBuilder
+import com.omnilink.vpn.OmniVpnService
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,11 +50,49 @@ private fun OmniLinkApp(store: NodeStore) {
     var showManual by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var vpnPermissionStatus by remember { mutableStateOf("尚未请求系统 VPN 授权") }
+    var vpnState by remember { mutableStateOf(OmniVpnService.STATE_STOPPED) }
+    var vpnMessage by remember { mutableStateOf<String?>(null) }
+    var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val selectedNode = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+    fun startSelectedProxy() {
+        val node = nodes.firstOrNull { it.id == selectedNodeId } ?: nodes.firstOrNull()
+        if (node == null) {
+            vpnMessage = "请先导入或添加一个节点"
+            return
+        }
+        when (val built = SingBoxConfigBuilder.build(node)) {
+            is SingBoxBuildResult.Unsupported -> vpnMessage = built.reason
+            is SingBoxBuildResult.Success -> {
+                val intent = Intent(context, OmniVpnService::class.java)
+                    .putExtra(OmniVpnService.EXTRA_CONFIG, built.json)
+                try {
+                    context.startForegroundService(intent)
+                    vpnMessage = "已提交启动请求，正在初始化 sing-box"
+                } catch (e: Exception) {
+                    vpnMessage = e.message ?: "无法启动 VPN 服务"
+                }
+            }
+        }
+    }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        vpnPermissionStatus = if (result.resultCode == Activity.RESULT_OK) "系统 VPN 授权已通过；代理内核尚未接入，暂不能转发流量。" else "系统 VPN 授权未完成。"
+        if (result.resultCode == Activity.RESULT_OK) startSelectedProxy()
+        else vpnMessage = "系统 VPN 授权未完成"
+    }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: android.content.Context?, intent: Intent?) {
+                if (intent?.action != OmniVpnService.ACTION_STATE) return
+                vpnState = intent.getStringExtra(OmniVpnService.EXTRA_STATE) ?: OmniVpnService.STATE_ERROR
+                vpnMessage = intent.getStringExtra(OmniVpnService.EXTRA_MESSAGE)
+            }
+        }
+        val filter = IntentFilter(OmniVpnService.ACTION_STATE)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") context.registerReceiver(receiver, filter)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
@@ -85,17 +130,30 @@ private fun OmniLinkApp(store: NodeStore) {
                             Column(Modifier.fillMaxWidth().padding(18.dp)) {
                                 Text("连接状态", style = MaterialTheme.typography.titleMedium)
                                 Spacer(Modifier.height(8.dp))
-                                Text("尚未连接", style = MaterialTheme.typography.headlineMedium)
-                                Text("当前版本尚未集成真实代理内核，暂不能转发网络流量。",
-                                    color = MaterialTheme.colorScheme.error,
+                                Text(
+                                    when (vpnState) {
+                                        OmniVpnService.STATE_STARTED -> "已连接"
+                                        OmniVpnService.STATE_STARTING -> "正在连接"
+                                        OmniVpnService.STATE_ERROR -> "连接失败"
+                                        else -> "未连接"
+                                    },
+                                    style = MaterialTheme.typography.headlineMedium
+                                )
+                                Text(selectedNode?.let { "当前节点：${it.name} · ${it.protocol.name}" } ?: "请先添加节点",
                                     style = MaterialTheme.typography.bodySmall)
+                                Text(vpnMessage ?: vpnPermissionStatus, style = MaterialTheme.typography.bodySmall)
                                 Spacer(Modifier.height(8.dp))
-                                Text(vpnPermissionStatus, style = MaterialTheme.typography.bodySmall)
                                 Button(onClick = {
-                                    val prepare = VpnService.prepare(context)
-                                    if (prepare == null) vpnPermissionStatus = "系统 VPN 授权已通过；代理内核尚未接入，暂不能转发流量。"
-                                    else vpnPermissionLauncher.launch(prepare)
-                                }) { Text("请求系统 VPN 授权") }
+                                    if (vpnState == OmniVpnService.STATE_STARTED || vpnState == OmniVpnService.STATE_STARTING) {
+                                        context.stopService(Intent(context, OmniVpnService::class.java))
+                                    } else {
+                                        val prepare = VpnService.prepare(context)
+                                        if (prepare == null) startSelectedProxy()
+                                        else vpnPermissionLauncher.launch(prepare)
+                                    }
+                                }, enabled = selectedNode != null || vpnState == OmniVpnService.STATE_STARTED) {
+                                    Text(if (vpnState == OmniVpnService.STATE_STARTED || vpnState == OmniVpnService.STATE_STARTING) "断开代理" else "连接代理")
+                                }
                             }
                         }
                     }
@@ -119,10 +177,10 @@ private fun OmniLinkApp(store: NodeStore) {
                         item { Text("暂无节点。可以粘贴分享链接导入，或手动填写服务器信息。") }
                     } else {
                         items(nodes, key = { it.id }) { node ->
-                            Card {
+                            Card(modifier = Modifier.clickable { selectedNodeId = node.id }) {
                                 ListItem(
                                     headlineContent = { Text(node.name) },
-                                    supportingContent = { Text("${node.protocol.name} · ${node.server}:${node.port} · ${node.status}") },
+                                    supportingContent = { Text((if (node.id == selectedNodeId || (selectedNodeId == null && nodes.firstOrNull()?.id == node.id)) "当前 · " else "") + "${node.protocol.name} · ${node.server}:${node.port} · ${node.status}") },
                                     leadingContent = { Icon(Icons.Default.Dns, contentDescription = null) },
                                     trailingContent = {
                                         IconButton(onClick = {
@@ -164,7 +222,7 @@ private fun OmniLinkApp(store: NodeStore) {
                     result.onSuccess { parsed ->
                         var added = 0
                         parsed.nodes.forEach { node ->
-                            if (nodes.none { it.id == node.id }) { nodes.add(node); added++ }
+                            if (nodes.none { it.id == node.id }) { nodes.add(node); added++; if (selectedNodeId == null) selectedNodeId = node.id }
                         }
                         if (added > 0) store.save(nodes)
                         message = "识别格式：${parsed.format}；新增 ${added} 个，跳过 ${parsed.skippedCount} 个，失败 ${parsed.failedCount} 个" +
@@ -185,6 +243,7 @@ private fun OmniLinkApp(store: NodeStore) {
             onDismiss = { showManual = false },
             onSave = { node ->
                 nodes.add(node)
+                if (selectedNodeId == null) selectedNodeId = node.id
                 store.save(nodes)
                 message = "已保存节点：${node.name}"
                 showManual = false
