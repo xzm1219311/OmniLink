@@ -65,6 +65,9 @@ object SingBoxConfigBuilder {
         }
         when (node.protocol) {
             NodeProtocol.SHADOWSOCKS -> {
+                if (!node.rawConfig["plugin"].isNullOrBlank()) {
+                    return OutboundResult.Unsupported("当前 sing-box 适配器尚未支持 Shadowsocks 插件，已阻止静默丢弃插件参数")
+                }
                 common["type"] = "shadowsocks"
                 common["method"] = node.cipher ?: return missing("Shadowsocks 加密方式")
                 common["password"] = node.password ?: return missing("Shadowsocks 密码")
