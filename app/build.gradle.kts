@@ -12,6 +12,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // Target ARM64 Android devices; omit unused x86 native core binaries.
+        ndk { abiFilters += listOf("arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
@@ -23,10 +25,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    // The target Android phones/tablets are ARM64; avoid bundling unused desktop ABIs.
-    defaultConfig {
-        ndk { abiFilters += listOf("arm64-v8a") }
-    }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
