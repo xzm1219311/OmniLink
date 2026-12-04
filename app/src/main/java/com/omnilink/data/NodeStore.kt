@@ -18,6 +18,11 @@ class NodeStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("omnilink_nodes", Context.MODE_PRIVATE)
 
     fun load(): List<Node> {
+        try {
+            migrateLegacyIfNeeded()
+        } catch (error: Exception) {
+            throw IllegalStateException("旧版节点数据迁移失败；原始数据已保留，未自动清空", error)
+        }
         val encrypted = prefs.getString(KEY_NODES, null) ?: return emptyList()
         return try {
             decodeNodes(decrypt(encrypted))
@@ -27,6 +32,11 @@ class NodeStore(context: Context) {
     }
 
     fun save(nodes: List<Node>) {
+        try {
+            migrateLegacyIfNeeded()
+        } catch (error: Exception) {
+            throw IllegalStateException("旧版节点数据无法安全迁移；为保护原数据，已阻止覆盖", error)
+        }
         prefs.getString(KEY_NODES, null)?.let { existing ->
             try {
                 decodeNodes(decrypt(existing))
@@ -61,6 +71,21 @@ class NodeStore(context: Context) {
             array.put(item)
         }
         prefs.edit().putString(KEY_NODES, encrypt(array.toString())).apply()
+    }
+
+    /** Encrypts the previous plaintext nodes_v1 payload before any read/write can replace it. */
+    private fun migrateLegacyIfNeeded() {
+        if (prefs.getString(KEY_NODES, null) != null) return
+        val legacy = prefs.getString(KEY_LEGACY_NODES, null) ?: return
+        // Validate the old payload first. If it is malformed, leave it untouched for recovery.
+        decodeNodes(legacy)
+        val encrypted = encrypt(legacy)
+        check(
+            prefs.edit()
+                .putString(KEY_NODES, encrypted)
+                .remove(KEY_LEGACY_NODES)
+                .commit()
+        ) { "无法原子保存加密后的旧版节点数据" }
     }
 
     private fun decodeNodes(plain: String): List<Node> {
@@ -133,6 +158,7 @@ class NodeStore(context: Context) {
 
     companion object {
         private const val KEY_NODES = "nodes_v2_encrypted"
+        private const val KEY_LEGACY_NODES = "nodes_v1"
         private const val KEY_ALIAS = "omnilink.node-store.aes"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
