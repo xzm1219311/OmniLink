@@ -10,14 +10,14 @@ import javax.net.ssl.HttpsURLConnection
 /** Fetches the public IP through the app's current Android network route (and therefore the active VPN when connected). */
 object NetworkDiagnostics {
     suspend fun fetchPublicIp(): Result<String> = withContext(Dispatchers.IO) {
-        val endpoints = listOf("https://api.ipify.org", "https://ipv4.icanhazip.com")
+        val endpoints = listOf("https://api.ipify.org", "https://api64.ipify.org", "https://ipv4.icanhazip.com", "https://checkip.amazonaws.com")
         var lastError: Exception? = null
         for (endpoint in endpoints) {
             var connection: HttpsURLConnection? = null
             try {
                 connection = (URL(endpoint).openConnection() as HttpsURLConnection).apply {
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
+                    connectTimeout = 5_000
+                    readTimeout = 5_000
                     requestMethod = "GET"
                     setRequestProperty("Accept", "text/plain")
                     setRequestProperty("Cache-Control", "no-cache")
