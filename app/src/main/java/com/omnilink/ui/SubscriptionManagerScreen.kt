@@ -39,10 +39,10 @@ import com.omnilink.data.SubscriptionProfile
 import com.omnilink.data.SubscriptionStore
 import com.omnilink.data.WallpaperSettings
 import com.omnilink.subscription.SubscriptionRefreshResult
+import com.omnilink.parser.SubscriptionUrlPolicy
 import com.omnilink.subscription.SubscriptionUpdater
 import com.omnilink.subscription.SubscriptionNodeMerger
 import kotlinx.coroutines.launch
-import java.net.URI
 import java.util.UUID
 
 @Composable
@@ -246,9 +246,9 @@ fun SubscriptionManagerScreen(
             },
             confirmButton = {
                 TextButton(enabled = draftUrl.isNotBlank(), onClick = {
-                    val uri = runCatching { URI(draftUrl.trim()) }.getOrNull()
-                    if (uri?.scheme != "https" || uri.host.isNullOrBlank()) {
-                        error = "请输入有效的 HTTPS 订阅地址"
+                    val uri = runCatching { SubscriptionUrlPolicy.parse(draftUrl) }.getOrNull()
+                    if (uri == null) {
+                        error = "请输入有效的 HTTPS 订阅地址，不能包含内嵌账号或 URL 片段"
                     } else {
                         val profile = SubscriptionProfile(
                             id = UUID.randomUUID().toString(),
