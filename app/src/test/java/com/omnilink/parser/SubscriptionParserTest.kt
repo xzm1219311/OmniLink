@@ -146,6 +146,31 @@ class SubscriptionParserTest {
         assertTrue(config.contains("\"path\":\"/connect\""))
     }
 
+    @Test fun importsHysteria2ObfuscationFromClashAndSingBox() {
+        val clash = """
+            proxies:
+              - name: hy2-clash
+                type: hysteria2
+                server: hy2.example.com
+                port: 443
+                password: secret
+                obfs: salamander
+                obfs-password: camouflage
+        """.trimIndent()
+        val clashNode = SubscriptionParser.parse(clash).nodes.single()
+        val clashConfig = SingBoxConfigBuilder.build(clashNode)
+        assertTrue(clashConfig is SingBoxBuildResult.Success)
+        assertTrue((clashConfig as SingBoxBuildResult.Success).json.contains("\"type\":\"salamander\""))
+        assertTrue(clashConfig.json.contains("\"password\":\"camouflage\""))
+
+        val singBox = """{"outbounds":[{"type":"hysteria2","tag":"hy2-singbox","server":"hy2.example.com","server_port":443,"password":"secret","tls":{"enabled":true},"obfs":{"type":"salamander","password":"camouflage"}}]}"""
+        val singBoxNode = SubscriptionParser.parse(singBox).nodes.single()
+        val singBoxConfig = SingBoxConfigBuilder.build(singBoxNode)
+        assertTrue(singBoxConfig is SingBoxBuildResult.Success)
+        assertTrue((singBoxConfig as SingBoxBuildResult.Success).json.contains("\"type\":\"salamander\""))
+        assertTrue(singBoxConfig.json.contains("\"password\":\"camouflage\""))
+    }
+
     @Test fun parsesSip008JsonArray() {
         val json = """[{"server":"ss.example.com","server_port":8388,"method":"chacha20-ietf-poly1305","password":"secret","remarks":"office"}]"""
         val result = SubscriptionParser.parse(json)
