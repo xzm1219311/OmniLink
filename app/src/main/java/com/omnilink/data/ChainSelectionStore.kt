@@ -58,7 +58,7 @@ class ChainSelectionStore(context: Context) {
         interval: String = DEFAULT_INTERVAL,
         tolerance: Int = DEFAULT_TOLERANCE
     ) {
-        val normalized = hops.take(MAX_HOPS).map { it.distinct().take(MAX_CANDIDATES_PER_HOP) }
+        val normalized = ChainSelectionNormalizer.normalize(hops)
         val array = JSONArray()
         normalized.forEach { candidates ->
             val hop = JSONArray()
@@ -76,7 +76,10 @@ class ChainSelectionStore(context: Context) {
             .apply()
     }
 
-    fun save(first: List<String>, second: List<String>, enabled: Boolean) = save(listOf(first, second), enabled)
+    fun save(first: List<String>, second: List<String>, enabled: Boolean) {
+        val current = load()
+        save(listOf(first, second), enabled, current.testUrl, current.interval, current.tolerance)
+    }
 
     private fun isSafeTestUrl(value: String): Boolean {
         val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return false
