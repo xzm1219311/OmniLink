@@ -86,8 +86,15 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     val savedChain = remember { chainStore.load() }
-    val firstHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.first) } }
-    val secondHopIds = remember { mutableStateListOf<String>().apply { addAll(savedChain.second) } }
+    val hopSelections = remember {
+        mutableStateListOf<androidx.compose.runtime.snapshots.SnapshotStateList<String>>().apply {
+            savedChain.hops.forEach { candidates ->
+                add(mutableStateListOf<String>().apply { addAll(candidates) })
+            }
+        }
+    }
+    while (hopSelections.size < 2) hopSelections.add(mutableStateListOf())
+    fun saveChainSelections() = chainStore.save(hopSelections.map { it.toList() }, chainEnabled)
     var chainEnabled by remember { mutableStateOf(savedChain.enabled) }
     var wallpaperSettings by remember { mutableStateOf(wallpaperStore.load()) }
     var routingPolicy by remember { mutableStateOf(routingStore.load()) }
@@ -103,9 +110,13 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         nodes.clear()
         nodes.addAll(updated)
         val validIds = updated.mapTo(mutableSetOf()) { it.id }
-        firstHopIds.retainAll(validIds)
-        secondHopIds.retainAll(validIds)
-        chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
+        val seenChainIds = mutableSetOf<String>()
+        hopSelections.forEach { candidates ->
+            candidates.retainAll(validIds)
+            val duplicates = candidates.filterNot { seenChainIds.add(it) }
+            candidates.removeAll(duplicates.toSet())
+        }
+        saveChainSelections()
         if (selectedNodeId?.let { it in validIds } != true) selectedNodeId = updated.firstOrNull()?.id
         storageError = null
     }
@@ -133,10 +144,9 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         val built = if (chainEnabled) {
             SingBoxChainConfigBuilder.build(
                 nodes.toList(),
-                ProxyChainProfile(hops = listOf(
-                    ChainHop("入口候选", firstHopIds.toList()),
-                    ChainHop("出口候选", secondHopIds.toList())
-                )),
+                ProxyChainProfile(hops = hopSelections.mapIndexed { index, candidates ->
+                    ChainHop("第 ${index + 1} 跳", candidates.toList())
+                }),
                 routingPolicy = routingPolicy
             )
         } else {
@@ -274,7 +284,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                                         if (prepare == null) startSelectedProxy()
                                         else vpnPermissionLauncher.launch(prepare)
                                     }
-                                }, enabled = (storageError == null && (if (chainEnabled) firstHopIds.isNotEmpty() && secondHopIds.isNotEmpty() else selectedNode != null)) || vpnState == OmniVpnService.STATE_STARTED) {
+                                }, enabled = (storageError == null && (if (chainEnabled) hopSelections.size >= 2 && hopSelections.all { it.isNotEmpty() } else selectedNode != null)) || vpnState == OmniVpnService.STATE_STARTED) {
                                     Text(if (vpnState == OmniVpnService.STATE_STARTED || vpnState == OmniVpnService.STATE_STARTING) "断开代理" else "连接代理")
                                 }
                             }
@@ -323,63 +333,75 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                 } else if (selected == "链路") {
                     item {
                         Text("链式代理 · 自动测速", style = MaterialTheme.typography.titleLarge)
-                        Text("每一跳可放入多个候选节点。sing-box 会分别测速；后续一跳的测速流量会经过前一跳当前选中的节点。")
+                        Text("支持 2–5 跳。每一跳可配置多个候选，sing-box 会自动测速；后续跳的测速流量通过前一跳当前选中的节点。")
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("连接时启用两跳自动链")
+                            Text("连接时启用自动链")
                             Switch(checked = chainEnabled, onCheckedChange = {
                                 chainEnabled = it
-                                chainStore.save(firstHopIds.toList(), secondHopIds.toList(), it)
+                                saveChainSelections()
                             })
                         }
-                        Text("第一跳：入口候选（可多选）", style = MaterialTheme.typography.titleMedium)
-                        Text("建议选择可作为入口、连接稳定的节点")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(enabled = hopSelections.size < 5, onClick = {
+                                hopSelections.add(mutableStateListOf())
+                                saveChainSelections()
+                            }) { Text("增加一跳") }
+                            OutlinedButton(enabled = hopSelections.size > 2, onClick = {
+                                hopSelections.removeAt(hopSelections.lastIndex)
+                                saveChainSelections()
+                            }) { Text("移除末跳") }
+                        }
                     }
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            nodes.forEach { node ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(node.name)
-                                        Text("${node.protocol.name} · ${node.server}:${node.port}" + if (chainCandidateSupported(node)) "" else " · 当前核心暂不支持", style = MaterialTheme.typography.bodySmall)
+                    hopSelections.forEachIndexed { hopIndex, candidates ->
+                        item {
+                            Text(
+                                "第 ${hopIndex + 1} 跳：${if (hopIndex == hopSelections.lastIndex) "出口候选" else "中转候选"}",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                if (hopIndex == 0) "选择入口节点；可多选，系统自动选择可用节点"
+                                else "本跳候选会通过第 ${hopIndex} 跳建立连接",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                nodes.forEach { node ->
+                                    val selectedHere = node.id in candidates
+                                    val selectedElsewhere = hopSelections.withIndex().any { (index, other) ->
+                                        index != hopIndex && node.id in other
                                     }
-                                    Checkbox(enabled = chainCandidateSupported(node) && (node.id in firstHopIds || firstHopIds.size < 20), checked = node.id in firstHopIds, onCheckedChange = { checked ->
-                                        if (checked) {
-                                            if (firstHopIds.size >= 20) { vpnMessage = "每一跳最多选择 20 个候选节点"; return@Checkbox }
-                                            secondHopIds.remove(node.id)
-                                            if (node.id !in firstHopIds) firstHopIds.add(node.id)
-                                        } else firstHopIds.remove(node.id)
-                                        chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
-                                    })
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(node.name)
+                                            Text("${node.protocol.name} · ${node.server}:${node.port}" +
+                                                if (chainCandidateSupported(node)) "" else " · 当前核心暂不支持",
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Checkbox(
+                                            enabled = chainCandidateSupported(node) &&
+                                                (selectedHere || (!selectedElsewhere && candidates.size < 20)),
+                                            checked = selectedHere,
+                                            onCheckedChange = { checked ->
+                                                if (checked) {
+                                                    if (candidates.size >= 20) {
+                                                        vpnMessage = "每一跳最多选择 20 个候选节点"
+                                                        return@Checkbox
+                                                    }
+                                                    if (!selectedElsewhere && node.id !in candidates) candidates.add(node.id)
+                                                } else candidates.remove(node.id)
+                                                saveChainSelections()
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                     item {
-                        Text("第二跳：出口候选（可多选）", style = MaterialTheme.typography.titleMedium)
-                        Text("实际出口由这一组自动测速选择；每个候选均通过第一跳建立连接")
-                    }
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            nodes.forEach { node ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(node.name)
-                                        Text("${node.protocol.name} · ${node.server}:${node.port}" + if (chainCandidateSupported(node)) "" else " · 当前核心暂不支持", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    Checkbox(enabled = chainCandidateSupported(node) && (node.id in secondHopIds || secondHopIds.size < 20), checked = node.id in secondHopIds, onCheckedChange = { checked ->
-                                        if (checked) {
-                                            if (secondHopIds.size >= 20) { vpnMessage = "每一跳最多选择 20 个候选节点"; return@Checkbox }
-                                            firstHopIds.remove(node.id)
-                                            if (node.id !in secondHopIds) secondHopIds.add(node.id)
-                                        } else secondHopIds.remove(node.id)
-                                        chainStore.save(firstHopIds.toList(), secondHopIds.toList(), chainEnabled)
-                                    })
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Text("当前候选：第一跳 ${firstHopIds.size} 个，第二跳 ${secondHopIds.size} 个")
+                        Text("当前候选：" + hopSelections.mapIndexed { index, candidates ->
+                            "第 ${index + 1} 跳 ${candidates.size} 个"
+                        }.joinToString("；"))
                         Text("测速地址：Google 204；默认每 3 分钟复测，切换容差 50ms。", style = MaterialTheme.typography.bodySmall)
                     }
                 } else if (selected == "壁纸") {
