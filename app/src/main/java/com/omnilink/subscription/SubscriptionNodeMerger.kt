@@ -6,6 +6,7 @@ data class SubscriptionMergeResult(
     val nodes: List<Node>,
     val ownedCount: Int,
     val addedCount: Int,
+    val updatedCount: Int,
     val claimedCount: Int
 )
 
@@ -14,9 +15,18 @@ object SubscriptionNodeMerger {
     fun merge(existing: List<Node>, incoming: List<Node>, sourceId: String): SubscriptionMergeResult {
         val incomingUnique = incoming.distinctBy { it.id }
         val incomingIds = incomingUnique.mapTo(mutableSetOf()) { it.id }
+        val existingIds = existing.mapTo(mutableSetOf()) { it.id }
+        val previousOwned = existing
+            .filter { it.rawConfig[SubscriptionUpdater.SOURCE_KEY] == sourceId }
+            .associateBy { it.id }
         val retained = existing.filterNot { it.rawConfig[SubscriptionUpdater.SOURCE_KEY] == sourceId }
         val retainedIds = retained.mapTo(mutableSetOf()) { it.id }
 
+        val updated = incomingUnique.count { incoming ->
+            previousOwned[incoming.id]?.let { previous ->
+                previous.copy(rawConfig = previous.rawConfig - SubscriptionUpdater.SOURCE_KEY) != incoming
+            } == true
+        }
         var claimed = 0
         val incomingById = incomingUnique.associateBy { it.id }
         val retainedWithClaims = retained.map { node ->
@@ -37,7 +47,8 @@ object SubscriptionNodeMerger {
         return SubscriptionMergeResult(
             nodes = merged,
             ownedCount = merged.count { it.rawConfig[SubscriptionUpdater.SOURCE_KEY] == sourceId },
-            addedCount = added.size,
+            addedCount = incomingUnique.count { it.id !in existingIds },
+            updatedCount = updated,
             claimedCount = claimed
         )
     }

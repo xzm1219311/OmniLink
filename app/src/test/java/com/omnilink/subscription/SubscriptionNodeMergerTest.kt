@@ -25,6 +25,7 @@ class SubscriptionNodeMergerTest {
         assertTrue(merged.nodes.any { it.id == "new" && it.rawConfig[SubscriptionUpdater.SOURCE_KEY] == "sub-a" })
         assertEquals(1, merged.ownedCount)
         assertEquals(1, merged.addedCount)
+        assertEquals(0, merged.updatedCount)
     }
 
     @Test fun claimsMatchingManualNodesWithoutDuplicatingThem() {
@@ -52,6 +53,18 @@ class SubscriptionNodeMergerTest {
         assertEquals(1, merged.nodes.size)
         assertEquals("sub-b", merged.nodes.single().rawConfig[SubscriptionUpdater.SOURCE_KEY])
         assertEquals(0, merged.ownedCount)
+    }
+
+    @Test fun refreshesPreviouslyOwnedNodesAndCountsOnlyRealChanges() {
+        val previous = node("stable", "sub-a").copy(name = "old label")
+        val unchanged = node("same", "sub-a")
+        val incoming = listOf(node("stable").copy(name = "new label"), node("same"))
+        val merged = SubscriptionNodeMerger.merge(listOf(previous, unchanged), incoming, "sub-a")
+        assertEquals(2, merged.ownedCount)
+        assertEquals(0, merged.addedCount)
+        assertEquals(1, merged.updatedCount)
+        assertEquals(0, merged.claimedCount)
+        assertEquals("new label", merged.nodes.first { it.id == "stable" }.name)
     }
 
     @Test fun detachKeepsNodesButRemovesTheirSubscriptionOwnership() {

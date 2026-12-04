@@ -44,14 +44,14 @@ object SubscriptionUpdater {
             }
 
             nodeStore.save(merged.nodes)
-            val changedCount = merged.addedCount + merged.claimedCount
-            val updated = profile.copy(
+            val changedCount = merged.addedCount + merged.updatedCount + merged.claimedCount
+            val refreshedProfile = profile.copy(
                 lastUpdatedAt = System.currentTimeMillis(),
-                lastStatus = "更新成功：管理 ${merged.ownedCount} 个节点；新增 ${merged.addedCount}；跳过 ${parsed.skippedCount}；错误 ${parsed.failedCount}",
+                lastStatus = "更新成功：管理 ${merged.ownedCount} 个节点；新增 ${merged.addedCount}；更新 ${merged.updatedCount}；接管 ${merged.claimedCount}；跳过 ${parsed.skippedCount}；错误 ${parsed.failedCount}",
                 lastNodeCount = merged.ownedCount
             )
-            SubscriptionStore(context).update(updated)
-            SubscriptionRefreshResult.Success(updated, changedCount, parsed.skippedCount, parsed.failedCount)
+            SubscriptionStore(context).update(refreshedProfile)
+            SubscriptionRefreshResult.Success(refreshedProfile, changedCount, parsed.skippedCount, parsed.failedCount)
         }
 
     fun markFailure(context: Context, profile: SubscriptionProfile, reason: String) {
