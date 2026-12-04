@@ -1,32 +1,188 @@
 package com.omnilink.vpn
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
+import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.util.Log
+import io.nekohasekai.libbox.*
 
-/**
- * Single owner of Android's VPN lifecycle.
- * No TUN is established until a real core adapter can consume and forward traffic.
- */
-class OmniVpnService : VpnService() {
+/** Android VPN owner and sing-box CommandServer bridge. */
+class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
+    companion object {
+        const val ACTION_STATE = "com.omnilink.vpn.STATE"
+        const val EXTRA_STATE = "state"
+        const val EXTRA_MESSAGE = "message"
+        const val EXTRA_CONFIG = "config"
+        const val STATE_STARTING = "starting"
+        const val STATE_STARTED = "started"
+        const val STATE_STOPPED = "stopped"
+        const val STATE_ERROR = "error"
+        private const val CHANNEL_ID = "omnilink_vpn"
+        private const val NOTIFICATION_ID = 4102
+
+        fun publish(context: android.content.Context, state: String, message: String? = null) {
+            context.sendBroadcast(Intent(ACTION_STATE).setPackage(context.packageName).apply {
+                putExtra(EXTRA_STATE, state)
+                putExtra(EXTRA_MESSAGE, message)
+            })
+        }
+    }
+
+    private var commandServer: CommandServer? = null
     private var tunInterface: ParcelFileDescriptor? = null
+    private var stopping = false
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "OmniLink VPN", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val config = intent?.getStringExtra(EXTRA_CONFIG)
+        if (config.isNullOrBlank()) {
+            publish(this, STATE_ERROR, "缺少 sing-box 配置")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (commandServer != null) return START_NOT_STICKY
+        startForeground(NOTIFICATION_ID, notification("正在启动代理"))
+        publish(this, STATE_STARTING)
+        Thread {
+            try {
+                Libbox.checkConfig(config)
+                val server = CommandServer(this, this)
+                server.start()
+                commandServer = server
+                server.startOrReloadService(config, OverrideOptions())
+                publish(this, STATE_STARTED)
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("代理已启动"))
+            } catch (e: Exception) {
+                Log.e("OmniLinkVPN", "sing-box start failed", e)
+                runCatching { commandServer?.closeService() }
+                runCatching { commandServer?.close() }
+                commandServer = null
+                closeTun()
+                publish(this, STATE_ERROR, e.message ?: "sing-box 启动失败")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+        }.start()
+        return START_NOT_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = super.onBind(intent)
 
     override fun onRevoke() {
-        closeTun()
-        stopSelf()
+        stopCore("VPN 授权已撤销")
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        closeTun()
+        stopCore("代理已停止")
         super.onDestroy()
+    }
+
+    private fun stopCore(message: String) {
+        if (stopping) return
+        stopping = true
+        runCatching { commandServer?.closeService() }
+        runCatching { commandServer?.close() }
+        commandServer = null
+        closeTun()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        publish(this, STATE_STOPPED, message)
+        stopping = false
     }
 
     private fun closeTun() {
         runCatching { tunInterface?.close() }
         tunInterface = null
+    }
+
+    private fun notification(text: String): Notification =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("OmniLink").setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_sys_warning).setOngoing(true).build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this).setContentTitle("OmniLink").setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_sys_warning).setOngoing(true).build()
+        }
+
+    // CommandServerHandler
+    override fun serviceStop() { stopCore("sing-box 请求停止"); stopSelf() }
+    override fun serviceReload() = Unit
+    override fun getSystemProxyStatus(): SystemProxyStatus? = null
+    override fun setSystemProxyEnabled(isEnabled: Boolean) = Unit
+    override fun triggerNativeCrash() = Unit
+    override fun writeDebugMessage(message: String?) { Log.d("sing-box", message.orEmpty()) }
+    override fun connectSSHAgent(): Int = -1
+
+    // PlatformInterface
+    override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
+    override fun autoDetectInterfaceControl(fd: Int) { protect(fd) }
+
+    override fun openTun(options: TunOptions): Int {
+        check(prepare(this) == null) { "Android VPN permission is missing" }
+        val builder = Builder().setSession("OmniLink").setMtu(options.mtu)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+        val v4 = options.inet4Address
+        while (v4.hasNext()) { val item = v4.next(); builder.addAddress(item.address(), item.prefix()) }
+        val v6 = options.inet6Address
+        while (v6.hasNext()) { val item = v6.next(); builder.addAddress(item.address(), item.prefix()) }
+        if (options.autoRoute) {
+            val dns = options.dnsServerAddress
+            while (dns.hasNext()) builder.addDnsServer(dns.next())
+            builder.addRoute("0.0.0.0", 0)
+            builder.addRoute("::", 0)
+        }
+        val pfd = builder.establish() ?: error("Android refused to establish the VPN TUN")
+        closeTun()
+        tunInterface = pfd
+        return pfd.fd
+    }
+
+    override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner =
+        throw UnsupportedOperationException("Connection owner lookup is not enabled")
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = Unit
+    override fun getInterfaces(): NetworkInterfaceIterator = EmptyNetworkInterfaces()
+    override fun underNetworkExtension(): Boolean = false
+    override fun includeAllNetworks(): Boolean = false
+    override fun clearDNSCache() = Unit
+    override fun readWIFIState(): WIFIState? = null
+    override fun localDNSTransport(): LocalDNSTransport? = null
+    override fun startNeighborMonitor(listener: NeighborUpdateListener?) = Unit
+    override fun closeNeighborMonitor(listener: NeighborUpdateListener?) = Unit
+    override fun usePlatformShell(): Boolean = false
+    override fun checkPlatformShell() { error("Platform shell is unavailable") }
+    override fun openShellSession(user: PlatformUser?, command: String?, environ: StringIterator?, term: String?, rows: Int, cols: Int): ShellSession =
+        throw UnsupportedOperationException("Platform shell is unavailable")
+    override fun readSystemSSHHostKey(): String = throw UnsupportedOperationException("SSH host key lookup is unavailable")
+    override fun lookupSFTPServer(): String = throw UnsupportedOperationException("SFTP is unavailable")
+    override fun tailscaleHostname(): String = "OmniLink Android"
+    override fun usePlatformBridge(): Boolean = false
+    override fun createBridge(options: BridgeOptions?): BridgeSession =
+        throw UnsupportedOperationException("Platform bridge is unavailable")
+    override fun usePlatformAutoRedirect(): Boolean = false
+    override fun createAutoRedirect(options: ByteArray?, handler: AutoRedirectHandler?): AutoRedirectSession =
+        throw UnsupportedOperationException("Auto redirect is unavailable")
+    override fun lookupUser(username: String?): PlatformUser =
+        throw UnsupportedOperationException("User lookup is unavailable")
+    override fun registerMyInterface(name: String?) = Unit
+
+    private class EmptyNetworkInterfaces : NetworkInterfaceIterator {
+        override fun hasNext(): Boolean = false
+        override fun next(): io.nekohasekai.libbox.NetworkInterface = throw NoSuchElementException()
     }
 }
