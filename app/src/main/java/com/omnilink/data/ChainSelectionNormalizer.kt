@@ -16,7 +16,7 @@ object ChainSelectionNormalizer {
                 .take(MAX_CANDIDATES_PER_HOP)
                 .toList()
         }.toMutableList()
-        while (result.size < 2) result += emptyList()
+        while (result.size < 2) result.add(emptyList())
         return result
     }
 }
