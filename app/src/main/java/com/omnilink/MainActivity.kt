@@ -496,13 +496,13 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
         ImportNodeDialog(
             onDismiss = { showImport = false },
             importing = importing,
-            onImport = { raw ->
+            onImport = { raw, allowInsecureHttp ->
                 scope.launch {
                     importing = true
                     val result = withContext(Dispatchers.IO) {
                         val value = raw.trim()
                         val content = if (SubscriptionUrlPolicy.isRemoteSubscriptionAddress(value)) {
-                            SubscriptionFetcher.fetch(value)
+                            SubscriptionFetcher.fetch(value, allowInsecureHttp)
                         } else {
                             Result.success(value)
                         }
@@ -593,8 +593,9 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
 }
 
 @Composable
-private fun ImportNodeDialog(importing: Boolean, onDismiss: () -> Unit, onImport: (String) -> Unit) {
+private fun ImportNodeDialog(importing: Boolean, onDismiss: () -> Unit, onImport: (String, Boolean) -> Unit) {
     var text by remember { mutableStateOf("") }
+    var showHttpWarning by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("导入节点链接") },
@@ -605,9 +606,38 @@ private fun ImportNodeDialog(importing: Boolean, onDismiss: () -> Unit, onImport
                     label = { Text("粘贴分享链接") }, minLines = 4, maxLines = 8)
             }
         },
-        confirmButton = { TextButton(onClick = { onImport(text) }, enabled = text.isNotBlank() && !importing) { Text(if (importing) "获取中…" else "导入") } },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (SubscriptionUrlPolicy.isHttpRemoteSubscriptionAddress(text.trim())) {
+                        showHttpWarning = true
+                    } else {
+                        onImport(text, false)
+                    }
+                },
+                enabled = text.isNotBlank() && !importing
+            ) { Text(if (importing) "获取中…" else "导入") }
+        },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !importing) { Text("取消") } }
     )
+    if (showHttpWarning) {
+        AlertDialog(
+            onDismissRequest = { showHttpWarning = false },
+            title = { Text("HTTP 订阅安全风险") },
+            text = {
+                Text("此订阅使用未加密的 HTTP。订阅地址中的 token、节点信息和服务器返回内容可能被网络运营方或中间人读取、记录或篡改。仅在你信任该公益订阅来源并接受风险时继续。继续仅授权本次导入。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showHttpWarning = false
+                    onImport(text, true)
+                }) { Text("我了解风险，继续") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHttpWarning = false }) { Text("取消") }
+            }
+        )
+    }
 }
 
 @Composable
