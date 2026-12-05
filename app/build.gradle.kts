@@ -1,3 +1,6 @@
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,7 +20,7 @@ val prepareBundledRuleSets = tasks.register("prepareBundledRuleSets") {
         assetDirectory.mkdirs()
         pinned.forEach { item ->
             val destination = assetDirectory.resolve(item.name)
-            val connection = java.net.URL(item.url).openConnection().apply {
+            val connection = URL(item.url).openConnection().apply {
                 connectTimeout = 20000
                 readTimeout = 30000
             }
@@ -25,7 +28,7 @@ val prepareBundledRuleSets = tasks.register("prepareBundledRuleSets") {
             check(bytes.size.toLong() == item.size) {
                 "${item.name} size mismatch: expected ${item.size}, got ${bytes.size}"
             }
-            val digest = java.security.MessageDigest.getInstance("SHA-1")
+            val digest = MessageDigest.getInstance("SHA-1")
             digest.update("blob ${bytes.size}\u0000".toByteArray(Charsets.UTF_8))
             val actualBlobSha1 = digest.digest(bytes).joinToString("") { "%02x".format(it) }
             check(actualBlobSha1 == item.gitBlobSha1) {
