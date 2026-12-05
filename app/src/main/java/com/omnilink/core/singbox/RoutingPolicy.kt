@@ -24,7 +24,9 @@ data class RoutingPolicy(
 )
 
 object SingBoxRoutingBuilder {
-    fun build(policy: RoutingPolicy, proxyOutboundTag: String = "proxy"): Map<String, Any?> {
+    const val LOCAL_RULE_SET_PATH_PREFIX = "__OMNILINK_RULESET_DIR__"
+
+    fun build(policy: RoutingPolicy, proxyOutboundTag: String = "proxy", ruleSetPathPrefix: String = LOCAL_RULE_SET_PATH_PREFIX): Map<String, Any?> {
         val rules = mutableListOf<Map<String, Any?>>()
         rules += mapOf("protocol" to "dns", "action" to "hijack-dns")
         if (policy.mode == RoutingMode.RULE) {
@@ -72,14 +74,12 @@ object SingBoxRoutingBuilder {
         val ruleSets = if (policy.mode == RoutingMode.RULE && policy.chinaDirect) {
             listOf(
                 mapOf(
-                    "type" to "remote", "tag" to "geosite-cn", "format" to "binary",
-                    "url" to "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs",
-                    "download_detour" to "direct", "update_interval" to "24h"
+                    "type" to "local", "tag" to "geosite-cn", "format" to "binary",
+                    "path" to "$ruleSetPathPrefix/geosite-cn.srs"
                 ),
                 mapOf(
-                    "type" to "remote", "tag" to "geoip-cn", "format" to "binary",
-                    "url" to "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs",
-                    "download_detour" to "direct", "update_interval" to "24h"
+                    "type" to "local", "tag" to "geoip-cn", "format" to "binary",
+                    "path" to "$ruleSetPathPrefix/geoip-cn.srs"
                 )
             )
         } else emptyList()
