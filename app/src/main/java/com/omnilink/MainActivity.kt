@@ -601,7 +601,7 @@ private fun ImportNodeDialog(importing: Boolean, onDismiss: () -> Unit, onImport
         title = { Text("导入节点链接") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("支持 HTTPS 订阅网址、Clash/Mihomo YAML、sing-box JSON、SIP008、Base64 URI 订阅和多行节点链接。")
+                Text("支持 HTTP/HTTPS 订阅网址（HTTP 会先显示安全确认）、Clash/Mihomo YAML、sing-box JSON、SIP008、Base64 URI 订阅和多行节点链接。")
                 OutlinedTextField(value = text, onValueChange = { text = it },
                     label = { Text("粘贴分享链接") }, minLines = 4, maxLines = 8)
             }
