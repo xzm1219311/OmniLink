@@ -15,13 +15,14 @@ class AndroidSingBoxRuntime(context: Context) : SingBoxRuntime {
         if (VpnService.prepare(appContext) != null) {
             return CoreStartResult.Failed("尚未取得 Android VPN 授权")
         }
-        val validation = LibboxConfigValidator.validate(config)
-        if (validation.isFailure) {
-            return CoreStartResult.Failed(validation.exceptionOrNull()?.message ?: "sing-box 配置校验失败")
-        }
         return try {
+            val preparedConfig = BundledRuleSetAssets.prepareConfig(appContext, config)
+            val validation = LibboxConfigValidator.validate(preparedConfig)
+            if (validation.isFailure) {
+                return CoreStartResult.Failed(validation.exceptionOrNull()?.message ?: "sing-box 配置校验失败")
+            }
             val intent = Intent(appContext, OmniVpnService::class.java)
-                .putExtra(OmniVpnService.EXTRA_CONFIG, config)
+                .putExtra(OmniVpnService.EXTRA_CONFIG, preparedConfig)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appContext.startForegroundService(intent)
             else appContext.startService(intent)
             CoreStartResult.Starting
