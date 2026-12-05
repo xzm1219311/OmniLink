@@ -12,6 +12,13 @@ class SubscriptionFetcherTest {
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTPS"))
     }
 
+    @Test fun detectsRemoteHttpAndHttpsSubscriptionAddressesButNotProxyUris() {
+        assertTrue(SubscriptionUrlPolicy.isRemoteSubscriptionAddress("http://example.com/api/sub?token=secret"))
+        assertTrue(SubscriptionUrlPolicy.isRemoteSubscriptionAddress("https://example.com/sub"))
+        assertFalse(SubscriptionUrlPolicy.isRemoteSubscriptionAddress("http://user:pass@example.com:8080#proxy"))
+        assertFalse(SubscriptionUrlPolicy.isRemoteSubscriptionAddress("not-a-url"))
+    }
+
     @Test fun rejectsMalformedSubscriptionAddress() {
         val result = SubscriptionFetcher.fetch("not-a-url")
         assertTrue(result.isFailure)
