@@ -5,6 +5,20 @@ import java.net.URL
 
 /** Strict URL policy for credential-bearing subscription requests and redirects. */
 internal object SubscriptionUrlPolicy {
+    /**
+     * Distinguishes a remote subscription endpoint from a single HTTP(S) proxy URI.
+     * Subscription endpoints normally carry a path or query; proxy URIs normally
+     * identify the proxy authority and optional credentials/fragment.
+     */
+    fun isRemoteSubscriptionAddress(address: String): Boolean {
+        val uri = runCatching { URI(address.trim()) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.scheme.equals("http", ignoreCase = true)
+        ) return false
+        if (uri.host.isNullOrBlank()) return false
+        return (!uri.rawPath.isNullOrBlank() && uri.rawPath != "/") || uri.rawQuery != null
+    }
+
     fun parse(address: String): URL {
         val uri = runCatching { URI(address.trim()) }.getOrNull()
             ?: throw IllegalArgumentException("订阅地址格式无效")
