@@ -36,6 +36,7 @@ import com.omnilink.data.NodeProtocol
 import com.omnilink.data.NodeStore
 import com.omnilink.parser.SubscriptionParser
 import com.omnilink.parser.SubscriptionFetcher
+import com.omnilink.parser.SubscriptionUrlPolicy
 import com.omnilink.parser.SubscriptionImportResult
 import com.omnilink.core.singbox.SingBoxBuildResult
 import com.omnilink.core.singbox.SingBoxConfigBuilder
@@ -500,7 +501,7 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                     importing = true
                     val result = withContext(Dispatchers.IO) {
                         val value = raw.trim()
-                        val content = if (value.startsWith("https://", ignoreCase = true)) {
+                        val content = if (SubscriptionUrlPolicy.isRemoteSubscriptionAddress(value)) {
                             SubscriptionFetcher.fetch(value)
                         } else {
                             Result.success(value)
