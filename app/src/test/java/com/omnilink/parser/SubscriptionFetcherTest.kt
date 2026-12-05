@@ -12,6 +12,21 @@ class SubscriptionFetcherTest {
         assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTPS"))
     }
 
+    @Test fun requiresExplicitOptInForHttpAndAllowsHttpsByDefault() {
+        assertTrue(runCatching { SubscriptionUrlPolicy.parse("http://example.com/sub?token=x") }.isFailure)
+        assertTrue(SubscriptionUrlPolicy.parse("http://example.com/sub?token=x", allowInsecureHttp = true).protocol == "http")
+        assertTrue(SubscriptionUrlPolicy.parse("https://example.com/sub?token=x").protocol == "https")
+    }
+
+    @Test fun allowsSameHostHttpRedirectAndHttpsUpgradeButBlocksHostChangeAndDowngrade() {
+        val http = URL("http://example.com/sub?token=x")
+        assertTrue(SubscriptionUrlPolicy.resolveRedirect(http, "/next", true).protocol == "http")
+        assertTrue(SubscriptionUrlPolicy.resolveRedirect(http, "https://example.com/secure", true).protocol == "https")
+        assertTrue(runCatching { SubscriptionUrlPolicy.resolveRedirect(http, "http://other.example/sub", true) }.isFailure)
+        val https = URL("https://example.com/sub")
+        assertTrue(runCatching { SubscriptionUrlPolicy.resolveRedirect(https, "http://example.com/plain", true) }.isFailure)
+    }
+
     @Test fun detectsRemoteHttpAndHttpsSubscriptionAddressesButNotProxyUris() {
         assertTrue(SubscriptionUrlPolicy.isRemoteSubscriptionAddress("http://example.com/api/sub?token=secret"))
         assertTrue(SubscriptionUrlPolicy.isRemoteSubscriptionAddress("https://example.com/sub"))
