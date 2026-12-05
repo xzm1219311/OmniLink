@@ -9,7 +9,7 @@ class SubscriptionFetcherTest {
     @Test fun rejectsPlainHttpToProtectSubscriptionTokens() {
         val result = SubscriptionFetcher.fetch("http://example.com/sub?token=secret")
         assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("HTTPS"))
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("明文传输确认"))
     }
 
     @Test fun requiresExplicitOptInForHttpAndAllowsHttpsByDefault() {
