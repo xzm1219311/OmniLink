@@ -23,6 +23,7 @@ class SubscriptionFetcherTest {
         assertTrue(SubscriptionUrlPolicy.resolveRedirect(http, "/next", true).protocol == "http")
         assertTrue(SubscriptionUrlPolicy.resolveRedirect(http, "https://example.com/secure", true).protocol == "https")
         assertTrue(runCatching { SubscriptionUrlPolicy.resolveRedirect(http, "http://other.example/sub", true) }.isFailure)
+        assertTrue(runCatching { SubscriptionUrlPolicy.resolveRedirect(http, "http://example.com:8081/sub", true) }.isFailure)
         val https = URL("https://example.com/sub")
         assertTrue(runCatching { SubscriptionUrlPolicy.resolveRedirect(https, "http://example.com/plain", true) }.isFailure)
     }
