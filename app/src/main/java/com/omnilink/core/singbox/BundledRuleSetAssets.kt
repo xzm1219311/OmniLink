@@ -37,9 +37,9 @@ object BundledRuleSetAssets {
     }
 
     fun prepareConfig(context: Context, config: String): String {
-        val directory = install(context)
         val prefix = SingBoxRoutingBuilder.LOCAL_RULE_SET_PATH_PREFIX
-        check(config.contains(prefix)) { "配置未包含本地规则集路径标记" }
+        if (!config.contains(prefix)) return config
+        val directory = install(context)
         return config.replace(prefix + "/", directory.absolutePath + "/")
     }
 }
