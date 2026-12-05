@@ -52,6 +52,13 @@ internal object SubscriptionUrlPolicy {
             parsed.protocol.equals("http", ignoreCase = true))) {
             "已阻止订阅重定向从 HTTPS 降级到 HTTP"
         }
+        val currentPort = if (current.port >= 0) current.port else if (current.protocol == "https") 443 else 80
+        val nextPort = if (parsed.port >= 0) parsed.port else if (parsed.protocol == "https") 443 else 80
+        val isHttpsUpgrade = current.protocol.equals("http", true) &&
+            parsed.protocol.equals("https", true) && currentPort == 80 && nextPort == 443
+        require(currentPort == nextPort || isHttpsUpgrade) {
+            "订阅重定向更换了服务器端口，已阻止"
+        }
         return parsed
     }
 }
