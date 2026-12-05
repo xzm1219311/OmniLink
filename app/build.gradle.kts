@@ -3,7 +3,43 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val generatedRuleSetAssets = layout.buildDirectory.dir("generated/omnilink-rule-sets")
+val prepareBundledRuleSets = tasks.register("prepareBundledRuleSets") {
+    val outputDirectory = generatedRuleSetAssets.get().asFile
+    outputs.dir(outputDirectory)
+    doLast {
+        data class PinnedRuleSet(val name: String, val url: String, val gitBlobSha1: String, val size: Long)
+        val pinned = listOf(
+            PinnedRuleSet("geosite-cn.srs", "https://raw.githubusercontent.com/SagerNet/sing-geosite/6a07e500616ab8ba722a4bdcdf5d0b75b688f17d/rule-set/geosite-cn.srs", "beed0be32b59fd2531084806877f6621966873a8", 60938L),
+            PinnedRuleSet("geoip-cn.srs", "https://raw.githubusercontent.com/SagerNet/sing-geoip/66c864fcfe1535549e0658569cb514dbd35756ba/rule-set/geoip-cn.srs", "d1afa5a327a469bbcca65151989a44974aa1330e", 34259L)
+        )
+        outputDirectory.mkdirs()
+        pinned.forEach { item ->
+            val destination = outputDirectory.resolve(item.name)
+            val connection = java.net.URL(item.url).openConnection().apply {
+                connectTimeout = 20000
+                readTimeout = 30000
+            }
+            val bytes = connection.getInputStream().use { it.readBytes() }
+            check(bytes.size.toLong() == item.size) {
+                "\${item.name} size mismatch: expected \${item.size}, got \${bytes.size}"
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-1")
+            digest.update("blob \${bytes.size}\u0000".toByteArray(Charsets.UTF_8))
+            val actualBlobSha1 = digest.digest(bytes).joinToString("") { "%02x".format(it) }
+            check(actualBlobSha1 == item.gitBlobSha1) {
+                "\${item.name} Git blob SHA-1 mismatch: expected \${item.gitBlobSha1}, got \$actualBlobSha1"
+            }
+            destination.writeBytes(bytes)
+        }
+        outputDirectory.resolve("version.txt").writeText(
+            "geosite=6a07e500616ab8ba722a4bdcdf5d0b75b688f17d\ngeoip=66c864fcfe1535549e0658569cb514dbd35756ba"
+        )
+    }
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(generatedRuleSetAssets)
     namespace = "com.omnilink"
     compileSdk = 35
     defaultConfig {
@@ -26,6 +62,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+tasks.named("preBuild").configure {
+    dependsOn(prepareBundledRuleSets)
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
