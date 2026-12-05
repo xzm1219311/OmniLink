@@ -29,7 +29,7 @@ val prepareBundledRuleSets = tasks.register("prepareBundledRuleSets") {
             digest.update("blob ${bytes.size}\u0000".toByteArray(Charsets.UTF_8))
             val actualBlobSha1 = digest.digest(bytes).joinToString("") { "%02x".format(it) }
             check(actualBlobSha1 == item.gitBlobSha1) {
-                "${item.name} Git blob SHA-1 mismatch: expected ${item.gitBlobSha1}, got \$actualBlobSha1"
+                "${item.name} Git blob SHA-1 mismatch: expected ${item.gitBlobSha1}, got $actualBlobSha1"
             }
             destination.writeBytes(bytes)
         }
