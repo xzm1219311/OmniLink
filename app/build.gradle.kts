@@ -13,8 +13,8 @@ val prepareBundledRuleSets = tasks.register("prepareBundledRuleSets") {
     doLast {
         data class PinnedRuleSet(val name: String, val url: String, val gitBlobSha1: String, val size: Long)
         val pinned = listOf(
-            PinnedRuleSet("geosite-cn.srs", "https://raw.githubusercontent.com/SagerNet/sing-geosite/6a07e500616ab8ba722a4bdcdf5d0b75b688f17d/rule-set/geosite-cn.srs", "beed0be32b59fd2531084806877f6621966873a8", 60938L),
-            PinnedRuleSet("geoip-cn.srs", "https://raw.githubusercontent.com/SagerNet/sing-geoip/66c864fcfe1535549e0658569cb514dbd35756ba/rule-set/geoip-cn.srs", "d1afa5a327a469bbcca65151989a44974aa1330e", 34259L)
+            PinnedRuleSet("geosite-cn.srs", "https://raw.githubusercontent.com/SagerNet/sing-geosite/6a07e500616ab8ba722a4bdcdf5d0b75b688f17d/geosite-cn.srs", "beed0be32b59fd2531084806877f6621966873a8", 60938L),
+            PinnedRuleSet("geoip-cn.srs", "https://raw.githubusercontent.com/SagerNet/sing-geoip/66c864fcfe1535549e0658569cb514dbd35756ba/geoip-cn.srs", "d1afa5a327a469bbcca65151989a44974aa1330e", 34259L)
         )
         val assetDirectory = outputDirectory.resolve("rule-sets")
         assetDirectory.mkdirs()
