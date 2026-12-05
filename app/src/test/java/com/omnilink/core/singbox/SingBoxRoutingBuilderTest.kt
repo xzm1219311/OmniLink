@@ -10,7 +10,24 @@ class SingBoxRoutingBuilderTest {
         val rules = route["rules"] as List<*>
         assertTrue(rules.any { (it as Map<*, *>)["ip_is_private"] == true })
         assertTrue(rules.any { (it as Map<*, *>)["rule_set"] == listOf("geoip-cn", "geosite-cn") })
-        assertEquals(2, (route["rule_set"] as List<*>).size)
+        val ruleSets = route["rule_set"] as List<*>
+        assertEquals(2, ruleSets.size)
+        ruleSets.forEach { raw ->
+            val ruleSet = raw as Map<*, *>
+            assertEquals("local", ruleSet["type"])
+            assertEquals("binary", ruleSet["format"])
+            assertTrue((ruleSet["path"] as String).startsWith(SingBoxRoutingBuilder.LOCAL_RULE_SET_PATH_PREFIX))
+            assertFalse(ruleSet.containsKey("url"))
+            assertFalse(ruleSet.containsKey("download_detour"))
+        }
+    }
+
+    @Test fun defaultChinaDirectConfigHasNoGitHubRawRuleSetDependency() {
+        val route = SingBoxRoutingBuilder.build(RoutingPolicy())
+        val json = SingBoxConfigBuilder.Json.encode(route)
+        assertFalse(json.contains("raw.githubusercontent.com"))
+        assertTrue(json.contains("geosite-cn.srs"))
+        assertTrue(json.contains("geoip-cn.srs"))
     }
 
     @Test fun globalModesSetTheirFinalOutboundWithoutRuleSets() {
