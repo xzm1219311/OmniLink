@@ -106,7 +106,7 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 commandServer = null
                 closeTun()
                 if (!stopRequested) {
-                    publish(this, STATE_ERROR, e.message ?: "sing-box 启动失败")
+                    publish(this, STATE_ERROR, friendlyStartupError(e))
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
                 }
@@ -146,6 +146,17 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun closeTun() {
         runCatching { tunInterface?.close() }
         tunInterface = null
+    }
+
+    private fun friendlyStartupError(error: Throwable): String {
+        val detail = generateSequence(error) { it.cause }
+            .mapNotNull { it.message }
+            .joinToString(" ")
+        return if (detail.contains("rule-set", ignoreCase = true) || detail.contains("rule_set", ignoreCase = true)) {
+            "国内分流规则集初始化失败。请检查应用文件完整性或重新安装 OmniLink；详细信息已写入诊断日志。"
+        } else {
+            error.message ?: "sing-box 启动失败"
+        }
     }
 
     private fun notification(text: String): Notification =
