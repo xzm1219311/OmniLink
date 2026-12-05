@@ -12,8 +12,8 @@ internal object SubscriptionUrlPolicy {
      */
     fun isRemoteSubscriptionAddress(address: String): Boolean {
         val uri = runCatching { URI(address.trim()) }.getOrNull() ?: return false
-        if (!uri.scheme.equals("https", ignoreCase = true) &&
-            !uri.scheme.equals("http", ignoreCase = true)
+        if (uri.scheme?.equals("https", ignoreCase = true) != true &&
+            uri.scheme?.equals("http", ignoreCase = true) != true
         ) return false
         if (uri.host.isNullOrBlank()) return false
         return (!uri.rawPath.isNullOrBlank() && uri.rawPath != "/") || uri.rawQuery != null
@@ -21,7 +21,7 @@ internal object SubscriptionUrlPolicy {
 
     fun isHttpRemoteSubscriptionAddress(address: String): Boolean {
         val uri = runCatching { URI(address.trim()) }.getOrNull() ?: return false
-        return uri.scheme.equals("http", ignoreCase = true) &&
+        return uri.scheme?.equals("http", ignoreCase = true) == true &&
             !uri.host.isNullOrBlank() &&
             ((!uri.rawPath.isNullOrBlank() && uri.rawPath != "/") || uri.rawQuery != null)
     }
@@ -29,8 +29,8 @@ internal object SubscriptionUrlPolicy {
     fun parse(address: String, allowInsecureHttp: Boolean = false): URL {
         val uri = runCatching { URI(address.trim()) }.getOrNull()
             ?: throw IllegalArgumentException("订阅地址格式无效")
-        val isHttps = uri.scheme.equals("https", ignoreCase = true)
-        val isHttp = uri.scheme.equals("http", ignoreCase = true)
+        val isHttps = uri.scheme?.equals("https", ignoreCase = true) == true
+        val isHttp = uri.scheme?.equals("http", ignoreCase = true) == true
         require(isHttps || (isHttp && allowInsecureHttp)) {
             if (isHttp) "HTTP 订阅尚未获得本次明文传输确认" else "订阅地址仅支持 HTTP 或 HTTPS"
         }
