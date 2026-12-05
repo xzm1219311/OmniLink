@@ -46,8 +46,9 @@ jobs:
         run: |
           APK=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
           test -n "$APK"
-          unzip -l "$APK" | grep -E 'assets/rule-sets/(geosite-cn|geoip-cn)\\.srs'
-          unzip -l "$APK" | grep -q 'assets/rule-sets/version.txt'
+          unzip -Z1 "$APK" | grep -Fx 'assets/rule-sets/geosite-cn.srs'
+          unzip -Z1 "$APK" | grep -Fx 'assets/rule-sets/geoip-cn.srs'
+          unzip -Z1 "$APK" | grep -Fx 'assets/rule-sets/version.txt'
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
