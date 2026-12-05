@@ -88,3 +88,14 @@ Please independently inspect the current main branch and verify:
 ## 9. Verification boundary
 
 This report describes code-level behavior and test coverage. It does not claim CI success, successful download from the public provider, successful parsing of that provider's response, or Android device validation. Those require the current Actions run and, later, an explicit real-device test.
+
+
+## 10. Final source baseline and last review notes
+
+Final implementation source commit at the time of this report update: `ed6cf6123390b3f47dad0272c6c62d913e54acc6`.
+
+Additional static-review correction:
+- URI inputs with no scheme (for example, malformed text) are handled with null-safe scheme checks and classified as non-subscription input instead of risking a null dereference.
+- The default-deny HTTP test now asserts the explicit-consent-required error message.
+
+CI for the final source baseline must be checked separately. The workflow was queued when this report was finalized; no green result is claimed here.
