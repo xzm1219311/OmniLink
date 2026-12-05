@@ -39,6 +39,14 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         private const val CHANNEL_ID = "omnilink_vpn"
         private const val NOTIFICATION_ID = 4102
 
+        private fun markStage(context: android.content.Context, stage: String) {
+            runCatching {
+                val file = java.io.File(context.filesDir, "last-vpn-startup-stage.txt")
+                file.writeText("${System.currentTimeMillis()}\\n$stage")
+            }.onFailure { Log.e("OmniLinkVPN", "Unable to persist startup stage", it) }
+            Log.i("OmniLinkVPN", "STARTUP_STAGE=$stage")
+        }
+
         fun publish(context: android.content.Context, state: String, message: String? = null) {
             lastState = state
             lastMessage = message
@@ -80,26 +88,33 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         stopRequested = false
         startForeground(NOTIFICATION_ID, notification("正在启动代理"))
         publish(this, STATE_STARTING)
+        markStage(this, "service_thread_started")
         Thread {
             try {
+                markStage(this, "service_libbox_check_config")
                 Libbox.checkConfig(config)
                 if (stopRequested) return@Thread
+                markStage(this, "service_command_server_construct")
                 val server = CommandServer(this, this)
                 commandServer = server
+                markStage(this, "service_command_server_start")
                 server.start()
                 if (stopRequested) {
                     runCatching { server.close() }
                     return@Thread
                 }
+                markStage(this, "service_start_or_reload")
                 server.startOrReloadService(config, OverrideOptions())
                 if (stopRequested) {
                     runCatching { server.closeService() }
                     runCatching { server.close() }
                     return@Thread
                 }
+                markStage(this, "service_started")
                 publish(this, STATE_STARTED)
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification("代理已启动"))
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                markStage(this, "service_caught_${e.javaClass.simpleName}: ${e.message ?: "no_message"}")
                 Log.e("OmniLinkVPN", "sing-box start failed", e)
                 runCatching { commandServer?.closeService() }
                 runCatching { commandServer?.close() }
@@ -186,6 +201,7 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun autoDetectInterfaceControl(fd: Int) { protect(fd) }
 
     override fun openTun(options: TunOptions): Int {
+        markStage(this, "open_tun_entered")
         check(prepare(this) == null) { "Android VPN permission is missing" }
         val builder = Builder().setSession("OmniLink").setMtu(options.mtu)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
@@ -259,7 +275,9 @@ class OmniVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             }
         }
 
+        markStage(this, "open_tun_establish")
         val pfd = builder.establish() ?: error("Android refused to establish the VPN TUN")
+        markStage(this, "open_tun_established")
         closeTun()
         tunInterface = pfd
         return pfd.fd
