@@ -13,8 +13,8 @@ object SubscriptionFetcher {
     private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     private const val MAX_REDIRECTS = 5
 
-    fun fetch(address: String): Result<String> = runCatching {
-        var current = SubscriptionUrlPolicy.parse(address)
+    fun fetch(address: String, allowInsecureHttp: Boolean = false): Result<String> = runCatching {
+        var current = SubscriptionUrlPolicy.parse(address, allowInsecureHttp)
         var redirects = 0
         while (true) {
             val connection = (current.openConnection() as? HttpURLConnection)
@@ -32,7 +32,7 @@ object SubscriptionFetcher {
                 if (status in 300..399) {
                     check(redirects++ < MAX_REDIRECTS) { "订阅重定向次数过多" }
                     val location = connection.getHeaderField("Location") ?: error("订阅重定向缺少 Location")
-                    current = SubscriptionUrlPolicy.resolveRedirect(current, location)
+                    current = SubscriptionUrlPolicy.resolveRedirect(current, location, allowInsecureHttp)
                     continue
                 }
                 check(status in 200..299) {
