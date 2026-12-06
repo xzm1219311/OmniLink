@@ -28,10 +28,9 @@ Branch: `linkchain/stage0-bootstrap`
 
 ### Not yet implemented / verified
 - sing-box JSON outbound normalization.
-- sing-box JSON outbound normalization.
 - Full per-item import report for all unsupported/malformed URI types.
 - HTTP plaintext one-time warning and HTTPS-only automatic subscription update policy.
-- Broader protocol/transport fixture matrix and passing CI; the new Flutter test run is currently in progress.
+- Broader protocol/transport fixture matrix and passing CI; the latest Flutter test-and-build run is still in progress.
 
 ## Stage 2 — Proxy selection
 
@@ -50,11 +49,13 @@ Branch: `linkchain/stage0-bootstrap`
 
 - `.github/workflows/linkchain-ci.yml` runs Flutter tests, Go core tests, builds Android ARM64 Debug APK, and uploads the APK.
 - CI is configured to run when source, test, or workflow files change.
-- Stage 0 build/upload run `47653226301` is green. Full test-and-build CI run `47654345632` is still in progress; no full-suite green result is claimed.
+- Stage 0 build/upload run `47653226301` is green. Latest full test-and-build CI run `47654626379` (commit `d6d9dd93965bf574ad23d55c76b178bbec5ee513`) had reached Flutter tests at last check; Go tests/build/upload remain pending. No full-suite green result is claimed.
+- Detailed handover instructions, architecture constraints, requirements, evidence, and next actions are in `HANDOVER_TO_MUSE.md`.
 
 ## Next work
 
-1. Get Stage 0 ARM64 APK artifact uploaded and validate the build.
-2. Add SIP008 and sing-box JSON normalizers with fixtures and tests.
-3. Complete Stage 2 selector behavior and tests.
-4. Re-run full CI and update this report with actual results.
+1. Finish and verify the latest Flutter/Go/Android CI run.
+2. Review SIP008 normalizer and expand edge-case tests.
+3. Add sing-box JSON normalization with fixtures and explicit skip reasons.
+4. Complete Stage 2 selector behavior and tests.
+5. Re-run full CI and update this report with actual results.
