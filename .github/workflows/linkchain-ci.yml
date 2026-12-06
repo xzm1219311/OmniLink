@@ -10,6 +10,7 @@ on:
       - 'core/**'
       - 'android/**'
       - 'plugins/**'
+      - 'test/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - '.github/workflows/linkchain-ci.yml'
