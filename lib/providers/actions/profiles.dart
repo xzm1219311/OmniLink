@@ -4,6 +4,13 @@ part of '../action.dart';
 class ProfilesAction extends _$ProfilesAction {
   CoreController get _core => ref.read(coreHandlerProvider);
 
+  /// The import accounting of the most recent share-link import, held
+  /// until the import action has fully completed: a dialog shown from
+  /// inside the import task itself would deadlock against the task's own
+  /// loading UI, so callers surface it afterwards through
+  /// [_surfaceUriImportSummary].
+  UriImportSummary? _pendingShareLinkSummary;
+
   @override
   void build() {}
 
@@ -450,7 +457,9 @@ class ProfilesAction extends _$ProfilesAction {
   /// user just started, and only when something was skipped or is
   /// unsupported by the core.
   void _surfaceUriImportSummary({required bool userInitiated}) {
-    final summary = CoreController.takeUriImportSummary();
+    final pending = _pendingShareLinkSummary;
+    _pendingShareLinkSummary = null;
+    final summary = pending ?? CoreController.takeUriImportSummary();
     if (summary == null || !userInitiated || !uriImportHasIssues(summary)) {
       return;
     }
@@ -506,12 +515,7 @@ class ProfilesAction extends _$ProfilesAction {
           validate: (path, _) => _core.validateConfig(path),
         );
     if (uriImportHasIssues(summary)) {
-      unawaited(
-        dialogs.showAlert(
-          title: '导入报告',
-          message: TextSpan(text: describeUriImportSummary(summary)),
-        ),
-      );
+      _pendingShareLinkSummary = summary;
     }
     return saved;
   }
