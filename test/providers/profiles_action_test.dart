@@ -354,6 +354,10 @@ void main() {
     var hits = 0;
 
     setUpAll(() async {
+      // The widget-test binding stubs every HttpClient with a 400
+      // response; the download checks below need the real loopback
+      // server, so hand HttpClient creation back to dart:io.
+      HttpOverrides.global = null;
       globalState.packageInfo = PackageInfo(
         appName: 'FlClash',
         packageName: 'com.follow.clash',
