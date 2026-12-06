@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
@@ -75,6 +76,35 @@ void main() {
   Future<List<Map>> savedProxies(Profile profile) async {
     final config = loadYaml(await (await profile.file).readAsString()) as Map;
     return [for (final proxy in config['proxies'] as List) proxy as Map];
+  }
+
+  /// Drives a widget test through work that performs real IO (saving a
+  /// profile file, fetching a subscription): IO completions only reach
+  /// the fake test zone when it yields, so alternate real-async waits
+  /// with pumps until [future] completes instead of awaiting it bare.
+  Future<void> driveRealAsyncWork(
+    WidgetTester tester,
+    Future<void> future,
+  ) async {
+    Object? error;
+    var done = false;
+    unawaited(
+      future.then(
+        (_) => done = true,
+        onError: (Object e) {
+          error = e;
+          done = true;
+        },
+      ),
+    );
+    for (var i = 0; i < 400 && !done; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump(const Duration(milliseconds: 25));
+    }
+    expect(done, isTrue, reason: 'the work never completed');
+    if (error != null) throw error!;
   }
 
   group('addProfileFromLink with a share link', () {
@@ -225,19 +255,22 @@ void main() {
         );
         await pumpHost(tester);
 
-        await container
-            .read(profilesActionProvider.notifier)
-            .addProfilesFromLinks(links);
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pumpAndSettle();
+        await driveRealAsyncWork(
+          tester,
+          container
+              .read(profilesActionProvider.notifier)
+              .addProfilesFromLinks(links),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
 
         final profile = container.read(profilesProvider).single;
         expect(
           profile.label,
           currentAppLocalizations.proxiesProfileLabel('HK', 2),
         );
+        final proxies = await tester.runAsync(() => savedProxies(profile));
         expect(
-          [for (final proxy in await savedProxies(profile)) proxy['name']],
+          [for (final proxy in proxies) proxy['name']],
           ['HK', 'ss.example.com'],
         );
         expect(
@@ -266,17 +299,17 @@ void main() {
       );
       await pumpHost(tester);
 
-      await container
-          .read(profilesActionProvider.notifier)
-          .addProfilesFromLinks(mixed);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
+      await driveRealAsyncWork(
+        tester,
+        container
+            .read(profilesActionProvider.notifier)
+            .addProfilesFromLinks(mixed),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
 
       final profile = container.read(profilesProvider).single;
-      expect(
-        [for (final proxy in await savedProxies(profile)) proxy['name']],
-        ['HK'],
-      );
+      final proxies = await tester.runAsync(() => savedProxies(profile));
+      expect([for (final proxy in proxies) proxy['name']], ['HK']);
       expect(
         find.text('成功导入 1 个节点（vless ×1）；已识别但内核不支持：SSTP ×1，未写入配置'),
         findsOne,
