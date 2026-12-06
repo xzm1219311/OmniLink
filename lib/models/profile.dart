@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -13,6 +14,74 @@ part 'generated/profile.g.dart';
 /// Why the config at the path cannot be used, or null.
 typedef ValidateConfig =
     Future<String?> Function(String path, String ageSecretKey);
+
+/// Convert a SIP008 JSON server list into a mihomo-compatible JSON/YAML
+/// document. JSON is valid YAML, so this avoids a second serializer.
+Uint8List normalizeSip008Subscription(Uint8List bytes) {
+  final String source;
+  try {
+    source = utf8.decode(bytes).trim();
+  } on FormatException {
+    return bytes;
+  }
+  if (!source.startsWith('{')) return bytes;
+
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(source);
+  } on FormatException {
+    return bytes;
+  }
+  if (decoded is! Map || decoded['servers'] is! List) return bytes;
+
+  final servers = decoded['servers'] as List;
+  if (servers.isEmpty) {
+    throw MessageException('SIP008 订阅中没有可导入的服务器。');
+  }
+  final proxies = <Map<String, Object?>>[];
+  for (var index = 0; index < servers.length; index++) {
+    final item = servers[index];
+    if (item is! Map) {
+      throw MessageException('SIP008 第${index + 1}个服务器格式无效，未导入。');
+    }
+    final server = item['server']?.toString().trim() ?? '';
+    final port = item['server_port'] ?? item['port'];
+    final method = item['method']?.toString().trim() ?? '';
+    final password = item['password']?.toString() ?? '';
+    if (server.isEmpty || port == null || method.isEmpty || password.isEmpty) {
+      throw MessageException('SIP008 第${index + 1}个服务器缺少地址、端口、加密方式或密码，未导入。');
+    }
+    final proxy = <String, Object?>{
+      'name': (item['remarks'] ?? item['name'] ?? 'SIP008-${index + 1}').toString(),
+      'type': 'ss',
+      'server': server,
+      'port': port,
+      'cipher': method,
+      'password': password,
+      'udp': true,
+    };
+    final plugin = item['plugin']?.toString().trim() ?? '';
+    if (plugin.isNotEmpty) {
+      proxy['plugin'] = plugin == 'obfs-local' ? 'obfs' : plugin;
+      final rawOptions = item['plugin_opts']?.toString() ?? '';
+      final options = <String, Object?>{};
+      for (final part in rawOptions.split(';')) {
+        final separator = part.indexOf('=');
+        if (separator <= 0) continue;
+        options[part.substring(0, separator).trim()] =
+            part.substring(separator + 1).trim();
+      }
+      if (plugin == 'obfs-local') {
+        final mode = options.remove('obfs');
+        if (mode != null) options['mode'] = mode;
+      }
+      if (options.isNotEmpty) proxy['plugin-opts'] = options;
+    }
+    proxies.add(proxy);
+  }
+  return Uint8List.fromList(utf8.encode(jsonEncode({'proxies': proxies})));
+}
+
 
 @freezed
 abstract class SubscriptionInfo with _$SubscriptionInfo {
@@ -202,9 +271,10 @@ extension ProfileExtension on Profile {
     Uint8List bytes, {
     required ValidateConfig validate,
   }) async {
+    final normalizedBytes = normalizeSip008Subscription(bytes);
     final path = await appPath.tempFilePath;
     final tempFile = File(path);
-    await tempFile.safeWriteAsBytes(bytes);
+    await tempFile.safeWriteAsBytes(normalizedBytes);
     if (await validate(path, ageSecretKey) case final issue?) {
       throw MessageException(issue);
     }
