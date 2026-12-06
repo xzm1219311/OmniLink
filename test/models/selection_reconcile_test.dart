@@ -16,7 +16,7 @@ Map<String, Object?> leaf(
   if (type != 'wireguard') 'uuid': secret ?? 'uuid-$name',
 };
 
-Map<String, Object?> group(String name, List<String> members) => {
+Map<String, Object?> groupOf(String name, List<String> members) => {
   'name': name,
   'type': 'select',
   'proxies': members,
@@ -44,7 +44,7 @@ void main() {
     });
 
     test('is null for groups and incomplete entries', () {
-      expect(proxyEndpointIdentity(group('G', ['A'])), isNull);
+      expect(proxyEndpointIdentity(groupOf('G', ['A'])), isNull);
       expect(proxyEndpointIdentity({'name': 'A', 'type': 'ss'}), isNull);
       expect(
         proxyEndpointIdentity({'name': 'A', 'server': 'x', 'port': 1}),
@@ -57,11 +57,11 @@ void main() {
     test('keeps a pick whose node is still a member', () {
       final oldConfig = config(
         proxies: [leaf('A', secret: 'u-1')],
-        groups: [group('G', ['A'])],
+        groups: [groupOf('G', ['A'])],
       );
       final newConfig = config(
         proxies: [leaf('A', secret: 'u-1'), leaf('B')],
-        groups: [group('G', ['A', 'B'])],
+        groups: [groupOf('G', ['A', 'B'])],
       );
       final result = reconcileSelections(
         selectedMap: {'G': 'A'},
@@ -76,11 +76,11 @@ void main() {
     test('follows a renamed node by endpoint identity', () {
       final oldConfig = config(
         proxies: [leaf('Old', secret: 'u-1')],
-        groups: [group('G', ['Old'])],
+        groups: [groupOf('G', ['Old'])],
       );
       final newConfig = config(
         proxies: [leaf('New', secret: 'u-1')],
-        groups: [group('G', ['New'])],
+        groups: [groupOf('G', ['New'])],
       );
       final result = reconcileSelections(
         selectedMap: {'G': 'Old'},
@@ -95,11 +95,11 @@ void main() {
     test('does not remap to an identical node outside the group', () {
       final oldConfig = config(
         proxies: [leaf('Old', secret: 'u-1')],
-        groups: [group('G', ['Old']), group('H', ['Old'])],
+        groups: [groupOf('G', ['Old']), groupOf('H', ['Old'])],
       );
       final newConfig = config(
         proxies: [leaf('New', secret: 'u-1'), leaf('Other')],
-        groups: [group('G', ['Other']), group('H', ['New'])],
+        groups: [groupOf('G', ['Other']), groupOf('H', ['New'])],
       );
       final result = reconcileSelections(
         selectedMap: {'G': 'Old'},
@@ -113,11 +113,11 @@ void main() {
     test('drops a pick whose node vanished', () {
       final oldConfig = config(
         proxies: [leaf('A', secret: 'u-1')],
-        groups: [group('G', ['A'])],
+        groups: [groupOf('G', ['A'])],
       );
       final newConfig = config(
         proxies: [leaf('B', secret: 'u-2')],
-        groups: [group('G', ['B'])],
+        groups: [groupOf('G', ['B'])],
       );
       final result = reconcileSelections(
         selectedMap: {'G': 'A'},
@@ -131,7 +131,7 @@ void main() {
     test('drops a pick whose group vanished', () {
       final oldConfig = config(
         proxies: [leaf('A')],
-        groups: [group('G', ['A'])],
+        groups: [groupOf('G', ['A'])],
       );
       final newConfig = config(proxies: [leaf('A')], groups: []);
       final result = reconcileSelections(
@@ -144,7 +144,7 @@ void main() {
     });
 
     test('leaves provider-fed groups untouched', () {
-      final oldConfig = config(groups: [group('G', ['A'])]);
+      final oldConfig = config(groups: [groupOf('G', ['A'])]);
       final newConfig = config(
         groups: [
           {'name': 'G', 'type': 'select', 'use': ['provider-1']},
@@ -172,11 +172,11 @@ void main() {
     test('keeps a nested-group pick that is still a member', () {
       final oldConfig = config(
         proxies: [leaf('A')],
-        groups: [group('Inner', ['A']), group('G', ['Inner'])],
+        groups: [groupOf('Inner', ['A']), groupOf('G', ['Inner'])],
       );
       final newConfig = config(
         proxies: [leaf('A'), leaf('B')],
-        groups: [group('Inner', ['A', 'B']), group('G', ['Inner'])],
+        groups: [groupOf('Inner', ['A', 'B']), groupOf('G', ['Inner'])],
       );
       final result = reconcileSelections(
         selectedMap: {'G': 'Inner'},
@@ -190,7 +190,7 @@ void main() {
     test('changes nothing without both configs', () {
       final configMap = config(
         proxies: [leaf('A')],
-        groups: [group('G', ['A'])],
+        groups: [groupOf('G', ['A'])],
       );
       expect(
         reconcileSelections(
