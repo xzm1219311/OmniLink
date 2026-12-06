@@ -619,6 +619,169 @@ Uint8List normalizeSingBoxSubscription(Uint8List bytes) {
   return Uint8List.fromList(utf8.encode(jsonEncode({'proxies': result.proxies})));
 }
 
+/// One entry of a URI import that was not imported, with the reason.
+typedef UriImportSkip = ({String item, String reason});
+
+/// Structured accounting of a share-link / URI-list import: how many
+/// proxies were imported per protocol, which entries were skipped and
+/// why, and which recognized protocols the bundled core cannot run.
+typedef UriImportSummary = ({
+  Map<String, int> importedByType,
+  List<UriImportSkip> skipped,
+  Map<String, int> unsupportedByType,
+});
+
+/// The outcome of [analyzeUriImport]: the [UriImportSummary] plus the
+/// decoded definitions of every line that did import, in input order.
+typedef UriImportAnalysis = ({
+  UriImportSummary summary,
+  List<({String line, List<Map<String, dynamic>> definitions})> imported,
+});
+
+/// Schemes that are well-formed share links but that the bundled mihomo
+/// core cannot turn into proxies. They are reported, never imported.
+const uriImportUnsupportedSchemes = {'sstp'};
+
+/// The scheme of a share link (the part before `://`), lower-cased, or an
+/// empty string when the line has no scheme separator.
+String uriLinkScheme(String line) {
+  final index = line.indexOf('://');
+  return index > 0 ? line.substring(0, index).trim().toLowerCase() : '';
+}
+
+/// Splits subscription [content] into candidate share-link lines, or
+/// returns null when the content is not a URI list. Accepts the plain
+/// form (one link per line) and the base64 form such subscriptions are
+/// usually shipped in, mirroring the core converter's own base64 handling
+/// (whole buffer, whitespace ignored, failure means it was never base64).
+List<String>? extractUriListLines(String content) {
+  var text = content.trim();
+  if (text.isEmpty) return null;
+  if (!text.contains('://')) {
+    final compact = text.replaceAll(RegExp(r'\s+'), '');
+    try {
+      final decoded = utf8.decode(base64.decode(base64.normalize(compact)));
+      if (!decoded.contains('://')) return null;
+      text = decoded;
+    } on FormatException {
+      return null;
+    }
+  }
+  final lines = [
+    for (final line in text.split('\n'))
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+  return lines.any((line) => line.contains('://')) ? lines : null;
+}
+
+/// Accounts for one URI import attempt. Lines whose scheme the core
+/// cannot run (see [uriImportUnsupportedSchemes]) and lines with no
+/// scheme are classified here and never reach [decode], which is the
+/// core share-link converter and is called once with the remaining
+/// lines; its per-line results decide imported versus skipped.
+Future<UriImportAnalysis> analyzeUriImport(
+  List<String> lines,
+  Future<List<List<Map<String, dynamic>>>> Function(List<String> lines)
+  decode,
+) async {
+  final importedByType = <String, int>{};
+  final unsupportedByType = <String, int>{};
+  final imported =
+      <({String line, List<Map<String, dynamic>> definitions})>[];
+  // Skips are keyed by input position so the report lists them in the
+  // order the user pasted them, not in classification order.
+  final skipByIndex = <int, UriImportSkip>{};
+  final decodable = <String>[];
+  final decodableIndexes = <int>[];
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index].trim();
+    if (line.isEmpty) continue;
+    final scheme = uriLinkScheme(line);
+    if (scheme.isEmpty) {
+      skipByIndex[index] = (item: line, reason: '不是节点链接');
+      continue;
+    }
+    if (uriImportUnsupportedSchemes.contains(scheme)) {
+      unsupportedByType.update(scheme, (value) => value + 1, ifAbsent: () => 1);
+      continue;
+    }
+    decodable.add(line);
+    decodableIndexes.add(index);
+  }
+  if (decodable.isNotEmpty) {
+    final decoded = await decode(decodable);
+    for (var index = 0; index < decodable.length; index++) {
+      final definitions = index < decoded.length
+          ? decoded[index]
+          : const <Map<String, dynamic>>[];
+      if (definitions.isEmpty) {
+        skipByIndex[decodableIndexes[index]] = (
+          item: decodable[index],
+          reason: '无法解析出节点',
+        );
+        continue;
+      }
+      imported.add((line: decodable[index], definitions: definitions));
+      for (final definition in definitions) {
+        final type = (definition['type'] ?? '').toString();
+        final key = type.isEmpty ? uriLinkScheme(decodable[index]) : type;
+        importedByType.update(key, (value) => value + 1, ifAbsent: () => 1);
+      }
+    }
+  }
+  final skipped = [
+    for (final index in skipByIndex.keys.toList()..sort())
+      skipByIndex[index]!,
+  ];
+  return (
+    summary: (
+      importedByType: importedByType,
+      skipped: skipped,
+      unsupportedByType: unsupportedByType,
+    ),
+    imported: imported,
+  );
+}
+
+/// The total number of proxies a [UriImportSummary] accounts as imported.
+int uriImportTotal(UriImportSummary summary) =>
+    summary.importedByType.values.fold(0, (total, count) => total + count);
+
+/// Whether a [UriImportSummary] has anything worth showing the user
+/// beyond the imported proxies themselves.
+bool uriImportHasIssues(UriImportSummary summary) =>
+    summary.skipped.isNotEmpty || summary.unsupportedByType.isNotEmpty;
+
+/// A one-paragraph, user-facing rendering of a [UriImportSummary].
+String describeUriImportSummary(UriImportSummary summary) {
+  final parts = <String>[];
+  final total = uriImportTotal(summary);
+  if (total > 0) {
+    final byType = summary.importedByType.entries
+        .map((entry) => '${entry.key} ×${entry.value}')
+        .join('、');
+    parts.add('成功导入 $total 个节点（$byType）');
+  }
+  if (summary.skipped.isNotEmpty) {
+    final items = summary.skipped
+        .map((skip) => '${skip.item}（${skip.reason}）')
+        .join('；');
+    parts.add('跳过 ${summary.skipped.length} 条：$items');
+  }
+  if (summary.unsupportedByType.isNotEmpty) {
+    final items = summary.unsupportedByType.entries
+        .map((entry) => '${entry.key.toUpperCase()} ×${entry.value}')
+        .join('、');
+    parts.add('已识别但内核不支持：$items，未写入配置');
+  }
+  return parts.isEmpty ? '没有可导入的链接' : parts.join('；');
+}
+
+/// Whether [link] is a plaintext HTTP subscription URL. Such links are
+/// imported once, after a warning, and are never stored as auto-updating
+/// URL profiles.
+bool isInsecureHttpUrl(String link) => link.webUri?.scheme == 'http';
+
 @freezed
 abstract class SubscriptionInfo with _$SubscriptionInfo {
   const factory SubscriptionInfo({
