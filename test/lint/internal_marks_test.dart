@@ -59,6 +59,11 @@ String? _kind(String word) {
 
 bool _skipped(String path) =>
     path == _self ||
+    // Upstream keeps these as git submodules, so their files are not
+    // tracked there; this repository vendors their trees, and the lint
+    // only governs this project's own files.
+    path.startsWith('core/Clash.Meta/') ||
+    path.startsWith('plugins/prism_ui/') ||
     path.contains('/vendor/') ||
     path.endsWith('.lock') ||
     path.endsWith('.g.dart') ||
