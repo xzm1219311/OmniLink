@@ -194,6 +194,7 @@ class ProfilesAction extends _$ProfilesAction {
           ),
         );
       }
+      _surfaceUriImportSummary(userInitiated: showLoading);
     } finally {
       if (operation != null) {
         ref
@@ -222,6 +223,7 @@ class ProfilesAction extends _$ProfilesAction {
     );
     if (profile != null) {
       putProfile(profile);
+      _surfaceUriImportSummary(userInitiated: true);
     }
   }
 
@@ -388,6 +390,7 @@ class ProfilesAction extends _$ProfilesAction {
     );
     if (profile != null) {
       putProfile(profile);
+      _surfaceUriImportSummary(userInitiated: true);
     }
   }
 
@@ -416,6 +419,7 @@ class ProfilesAction extends _$ProfilesAction {
       concurrency: maxConcurrentImports,
       tag: LoadingTag.profiles,
     );
+    _surfaceUriImportSummary(userInitiated: true);
   }
 
   Future<Profile> _download(Profile profile) {
@@ -439,32 +443,53 @@ class ProfilesAction extends _$ProfilesAction {
     }
   }
 
+  /// Surfaces the per-line accounting of the most recent core share-link
+  /// conversion (a URI-list subscription), as recorded by
+  /// [CoreController.validateProfile]. The summary is always consumed so
+  /// it cannot leak into a later import; it is only shown for imports the
+  /// user just started, and only when something was skipped or is
+  /// unsupported by the core.
+  void _surfaceUriImportSummary({required bool userInitiated}) {
+    final summary = CoreController.takeUriImportSummary();
+    if (summary == null || !userInitiated || !uriImportHasIssues(summary)) {
+      return;
+    }
+    unawaited(
+      dialogs.showAlert(
+        title: '导入报告',
+        message: TextSpan(text: describeUriImportSummary(summary)),
+      ),
+    );
+  }
+
   Future<Profile> _fromShareLinks(Profile profile, List<String> links) async {
-    // SSTP is intentionally not supported by the bundled mihomo core. Detect
-    // it before conversion so the core's empty conversion result cannot make
-    // an unsupported link look like an ordinary malformed share link.
-    final unsupportedSstp = links
-        .where((link) => link.trimLeft().toLowerCase().startsWith('sstp://'))
-        .length;
-    if (unsupportedSstp > 0) {
+    // Every line is accounted for by analyzeUriImport: lines that decode
+    // are imported, lines that do not are skipped with a reason, and
+    // recognized links the bundled core cannot run (SSTP) are counted as
+    // unsupported instead of reaching the converter, whose empty result
+    // could not tell them apart from malformed links. The import only
+    // fails when nothing at all can be imported.
+    final analysis = await analyzeUriImport(links, _core.decodeShareLinks);
+    final summary = analysis.summary;
+    if (analysis.imported.isEmpty) {
+      // Keep the long-standing exact wording for the pure-SSTP case.
+      if (summary.skipped.isEmpty &&
+          summary.unsupportedByType.length == 1 &&
+          summary.unsupportedByType.containsKey('sstp')) {
+        throw MessageException(
+          '已识别但内核不支持：SSTP ×${summary.unsupportedByType['sstp']}，未写入配置。'
+          '请移除 SSTP 链接后重新导入。',
+        );
+      }
       throw MessageException(
-        '已识别但内核不支持：SSTP ×$unsupportedSstp，未写入配置。'
-        '请移除 SSTP 链接后重新导入。',
+        '未能导入任何节点：${describeUriImportSummary(summary)}',
       );
     }
     final appLocalizations = currentAppLocalizations;
-    final decoded = await _core.decodeShareLinks(links);
     final taken = {...reservedCustomProxyNames};
     final proxies = <Map<String, dynamic>>[];
-    for (final (index, definitions) in decoded.indexed) {
-      if (definitions.isEmpty) {
-        throw MessageException(
-          links.length == 1
-              ? appLocalizations.shareLinksInvalid
-              : appLocalizations.shareLinkUnreadable(links[index]),
-        );
-      }
-      for (final definition in definitions) {
+    for (final entry in analysis.imported) {
+      for (final definition in entry.definitions) {
         final name = freeProxyName(linkProxyName(definition), taken);
         proxies.add({...definition, 'name': name});
       }
@@ -474,12 +499,21 @@ class ProfilesAction extends _$ProfilesAction {
         ? first
         : appLocalizations.proxiesProfileLabel(first, proxies.length);
     final config = await encodeYamlTask({'proxies': proxies});
-    return profile
+    final saved = await profile
         .copyWith(label: profile.label.takeFirstValid([label]))
         .saveFile(
           utf8.encode(config),
           validate: (path, _) => _core.validateConfig(path),
         );
+    if (uriImportHasIssues(summary)) {
+      unawaited(
+        dialogs.showAlert(
+          title: '导入报告',
+          message: TextSpan(text: describeUriImportSummary(summary)),
+        ),
+      );
+    }
+    return saved;
   }
 
   Future<void> addProfileFormQrCode() async {

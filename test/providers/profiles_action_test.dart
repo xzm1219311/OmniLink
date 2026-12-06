@@ -161,7 +161,10 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
-      expect(find.text(currentAppLocalizations.shareLinksInvalid), findsOne);
+      expect(
+        find.text('未能导入任何节点：跳过 1 条：vmess://not-base64（无法解析出节点）'),
+        findsOne,
+      );
       expect(container.read(profilesProvider), isEmpty);
       verifyNever(() => core.validateConfig(any()));
     });
@@ -206,17 +209,58 @@ void main() {
       verify(() => core.decodeShareLinks(links)).called(1);
     });
 
-    testWidgets('names the link no proxy can be read from and adds nothing', (
+    testWidgets(
+      'imports the readable links and reports the one that is not',
+      (tester) async {
+        when(() => core.decodeShareLinks(links)).thenAnswer(
+          (_) async => [
+            [
+              {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
+            ],
+            const [],
+            [
+              {'name': '', 'type': 'ss', 'server': 'ss.example.com'},
+            ],
+          ],
+        );
+        await pumpHost(tester);
+
+        await container
+            .read(profilesActionProvider.notifier)
+            .addProfilesFromLinks(links);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        final profile = container.read(profilesProvider).single;
+        expect(
+          profile.label,
+          currentAppLocalizations.proxiesProfileLabel('HK', 2),
+        );
+        expect(
+          [for (final proxy in await savedProxies(profile)) proxy['name']],
+          ['HK', 'ss.example.com'],
+        );
+        expect(
+          find.text(
+            '成功导入 2 个节点（vless ×1、ss ×1）；'
+            '跳过 1 条：trojan://pass@hk2.example.com:443#HK（无法解析出节点）',
+          ),
+          findsOne,
+        );
+      },
+    );
+
+    testWidgets('imports around an SSTP link and reports it unsupported', (
       tester,
     ) async {
-      when(() => core.decodeShareLinks(links)).thenAnswer(
+      const mixed = [
+        'sstp://vpn.example.com',
+        'vless://id@hk.example.com:443#HK',
+      ];
+      when(() => core.decodeShareLinks([mixed[1]])).thenAnswer(
         (_) async => [
           [
             {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
-          ],
-          const [],
-          [
-            {'name': '', 'type': 'ss', 'server': 'ss.example.com'},
           ],
         ],
       );
@@ -224,14 +268,44 @@ void main() {
 
       await container
           .read(profilesActionProvider.notifier)
-          .addProfilesFromLinks(links);
+          .addProfilesFromLinks(mixed);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      final profile = container.read(profilesProvider).single;
+      expect(
+        [for (final proxy in await savedProxies(profile)) proxy['name']],
+        ['HK'],
+      );
+      expect(
+        find.text('成功导入 1 个节点（vless ×1）；已识别但内核不支持：SSTP ×1，未写入配置'),
+        findsOne,
+      );
+    });
+
+    testWidgets('adds nothing and says why when no link can be read', (
+      tester,
+    ) async {
+      const broken = ['vmess://not-base64', 'trojan://broken'];
+      when(() => core.decodeShareLinks(broken)).thenAnswer(
+        (_) async => [const [], const []],
+      );
+      await pumpHost(tester);
+
+      await container
+          .read(profilesActionProvider.notifier)
+          .addProfilesFromLinks(broken);
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
       final l10n = currentAppLocalizations;
       expect(
         find.text(
-          l10n.failedItem(links.first, l10n.shareLinkUnreadable(links[1])),
+          l10n.failedItem(
+            broken.first,
+            '未能导入任何节点：跳过 2 条：vmess://not-base64（无法解析出节点）；'
+            'trojan://broken（无法解析出节点）',
+          ),
         ),
         findsOne,
       );
