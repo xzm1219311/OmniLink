@@ -440,6 +440,18 @@ class ProfilesAction extends _$ProfilesAction {
   }
 
   Future<Profile> _fromShareLinks(Profile profile, List<String> links) async {
+    // SSTP is intentionally not supported by the bundled mihomo core. Detect
+    // it before conversion so the core's empty conversion result cannot make
+    // an unsupported link look like an ordinary malformed share link.
+    final unsupportedSstp = links
+        .where((link) => link.trimLeft().toLowerCase().startsWith('sstp://'))
+        .length;
+    if (unsupportedSstp > 0) {
+      throw MessageException(
+        '已识别但内核不支持：SSTP ×$unsupportedSstp，未写入配置。'
+        '请移除 SSTP 链接后重新导入。',
+      );
+    }
     final appLocalizations = currentAppLocalizations;
     final decoded = await _core.decodeShareLinks(links);
     final taken = {...reservedCustomProxyNames};
