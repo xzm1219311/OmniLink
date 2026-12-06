@@ -39,20 +39,42 @@ Uint8List normalizeSip008Subscription(Uint8List bytes) {
     throw MessageException('SIP008 订阅中没有可导入的服务器。');
   }
   final proxies = <Map<String, Object?>>[];
+  final usedNames = <String>{};
   for (var index = 0; index < servers.length; index++) {
     final item = servers[index];
     if (item is! Map) {
       throw MessageException('SIP008 第${index + 1}个服务器格式无效，未导入。');
     }
     final server = item['server']?.toString().trim() ?? '';
-    final port = item['server_port'] ?? item['port'];
+    final rawPort = item['server_port'] ?? item['port'];
+    final port = switch (rawPort) {
+      int value => value,
+      num value => value.toInt(),
+      String value => int.tryParse(value.trim()),
+      _ => null,
+    };
     final method = item['method']?.toString().trim() ?? '';
     final password = item['password']?.toString() ?? '';
-    if (server.isEmpty || port == null || method.isEmpty || password.isEmpty) {
-      throw MessageException('SIP008 第${index + 1}个服务器缺少地址、端口、加密方式或密码，未导入。');
+    if (server.isEmpty || method.isEmpty || password.isEmpty) {
+      throw MessageException('SIP008 第${index + 1}个服务器缺少地址、加密方式或密码，未导入。');
     }
+    if (port == null || port < 1 || port > 65535) {
+      throw MessageException('SIP008 第${index + 1}个服务器端口无效，未导入。');
+    }
+    var name = (item['remarks'] ?? item['name'] ?? 'SIP008-${index + 1}')
+        .toString();
+    // mihomo rejects duplicate proxy names; disambiguate instead of
+    // failing the whole import later with an opaque core error.
+    if (usedNames.contains(name)) {
+      var suffix = 2;
+      while (usedNames.contains('$name ($suffix)')) {
+        suffix++;
+      }
+      name = '$name ($suffix)';
+    }
+    usedNames.add(name);
     final proxy = <String, Object?>{
-      'name': (item['remarks'] ?? item['name'] ?? 'SIP008-${index + 1}').toString(),
+      'name': name,
       'type': 'ss',
       'server': server,
       'port': port,
@@ -72,8 +94,12 @@ Uint8List normalizeSip008Subscription(Uint8List bytes) {
             part.substring(separator + 1).trim();
       }
       if (plugin == 'obfs-local') {
+        // SIP008/obfs-local option names differ from mihomo's obfs
+        // plugin-opts schema: obfs= -> mode, obfs-host= -> host.
         final mode = options.remove('obfs');
         if (mode != null) options['mode'] = mode;
+        final host = options.remove('obfs-host');
+        if (host != null) options['host'] = host;
       }
       if (options.isNotEmpty) proxy['plugin-opts'] = options;
     }

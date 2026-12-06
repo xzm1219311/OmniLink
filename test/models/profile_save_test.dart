@@ -52,7 +52,7 @@ void main() {
       expect(proxy['plugin'], 'obfs');
       expect(proxy['plugin-opts'], {
         'mode': 'tls',
-        'obfs-host': 'cdn.example.com',
+        'host': 'cdn.example.com',
       });
     });
 
@@ -71,6 +71,114 @@ void main() {
         () => normalizeSip008Subscription(input),
         throwsA(isA<MessageException>()),
       );
+    });
+
+    test('converts multiple entries and keeps plugin-less nodes plain', () {
+      final input = Uint8List.fromList(utf8.encode(jsonEncode({
+        'servers': [
+          {
+            'server': 'a.example.com',
+            'server_port': 8388,
+            'password': 'pw-a',
+            'method': 'aes-256-gcm',
+            'remarks': 'Node A',
+          },
+          {
+            'server': 'b.example.com',
+            'server_port': 8389,
+            'password': 'pw-b',
+            'method': 'chacha20-ietf-poly1305',
+            'remarks': 'Node B',
+          },
+        ],
+      })));
+
+      final normalized = jsonDecode(
+        utf8.decode(normalizeSip008Subscription(input)),
+      ) as Map<String, dynamic>;
+      final proxies = normalized['proxies'] as List;
+      expect(proxies, hasLength(2));
+      final first = proxies.first as Map;
+      expect(first['name'], 'Node A');
+      expect(first.containsKey('plugin'), isFalse);
+      expect(first.containsKey('plugin-opts'), isFalse);
+      expect((proxies.last as Map)['name'], 'Node B');
+    });
+
+    test('rejects an empty server list explicitly', () {
+      final input = Uint8List.fromList(utf8.encode('{"servers": []}'));
+      expect(
+        () => normalizeSip008Subscription(input),
+        throwsA(isA<MessageException>()),
+      );
+    });
+
+    test('passes invalid JSON through untouched for the core validator', () {
+      final input = Uint8List.fromList(utf8.encode('{not json'));
+      expect(normalizeSip008Subscription(input), input);
+    });
+
+    test('coerces a string port to an int and rejects bad ports', () {
+      Map<String, Object?> entry(Object? port) => {
+            'server': 'ss.example.com',
+            'server_port': port,
+            'password': 'secret',
+            'method': 'aes-256-gcm',
+          };
+      final ok = Uint8List.fromList(utf8.encode(jsonEncode({
+        'servers': [entry('8388')],
+      })));
+      final normalized = jsonDecode(
+        utf8.decode(normalizeSip008Subscription(ok)),
+      ) as Map<String, dynamic>;
+      expect(((normalized['proxies'] as List).single as Map)['port'], 8388);
+
+      for (final bad in ['abc', 0, 70000, null]) {
+        final input = Uint8List.fromList(utf8.encode(jsonEncode({
+          'servers': [entry(bad)],
+        })));
+        expect(
+          () => normalizeSip008Subscription(input),
+          throwsA(isA<MessageException>()),
+          reason: 'port $bad must be rejected',
+        );
+      }
+    });
+
+    test('rejects entries missing method or password', () {
+      for (final entry in [
+        {'server': 's', 'server_port': 8388, 'password': 'pw'},
+        {'server': 's', 'server_port': 8388, 'method': 'aes-256-gcm'},
+        {'server': 's', 'server_port': 8388, 'method': 'aes-256-gcm', 'password': ''},
+      ]) {
+        final input = Uint8List.fromList(utf8.encode(jsonEncode({
+          'servers': [entry],
+        })));
+        expect(
+          () => normalizeSip008Subscription(input),
+          throwsA(isA<MessageException>()),
+        );
+      }
+    });
+
+    test('disambiguates duplicate remarks instead of failing validation', () {
+      Map<String, Object?> entry(String server) => {
+            'server': server,
+            'server_port': 8388,
+            'password': 'pw',
+            'method': 'aes-256-gcm',
+            'remarks': 'Same name',
+          };
+      final input = Uint8List.fromList(utf8.encode(jsonEncode({
+        'servers': [entry('a.example.com'), entry('b.example.com')],
+      })));
+      final normalized = jsonDecode(
+        utf8.decode(normalizeSip008Subscription(input)),
+      ) as Map<String, dynamic>;
+      final names = (normalized['proxies'] as List)
+          .map((e) => (e as Map)['name'])
+          .toList();
+      expect(names, ['Same name', 'Same name (2)']);
     });
   });
 
