@@ -268,7 +268,7 @@ void main() {
           profile.label,
           currentAppLocalizations.proxiesProfileLabel('HK', 2),
         );
-        final proxies = await tester.runAsync(() => savedProxies(profile));
+        final proxies = await tester.runAsync(() => savedProxies(profile)) ?? const <Map>[];
         expect(
           [for (final proxy in proxies) proxy['name']],
           ['HK', 'ss.example.com'],
@@ -308,7 +308,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       final profile = container.read(profilesProvider).single;
-      final proxies = await tester.runAsync(() => savedProxies(profile));
+      final proxies = await tester.runAsync(() => savedProxies(profile)) ?? const <Map>[];
       expect([for (final proxy in proxies) proxy['name']], ['HK']);
       expect(
         find.text('成功导入 1 个节点（vless ×1）；已识别但内核不支持：SSTP ×1，未写入配置'),
