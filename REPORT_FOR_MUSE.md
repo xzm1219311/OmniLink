@@ -10,7 +10,7 @@ Branch: `linkchain/stage0-bootstrap`
 - Display strings are changed to LinkChain.
 - Original `main` branch is not the development target.
 - ARM64 Debug APK build and artifact upload are configured in GitHub Actions.
-- Verification: migration and environment setup steps have passed in recent runs. APK build/upload are still pending at the time of this report; no device VPN validation has been performed.
+- Verification: GitHub Actions run `47653226301` completed successfully, including ARM64 Debug APK build and artifact upload. Artifact: `LinkChain-stage0-arm64-debug` (128,458,956 bytes, expires 2026-12-20). No device VPN validation has been performed.
 
 ## Stage 1 — Subscription import
 
@@ -48,7 +48,7 @@ Branch: `linkchain/stage0-bootstrap`
 
 - `.github/workflows/linkchain-ci.yml` runs Flutter tests, Go core tests, builds Android ARM64 Debug APK, and uploads the APK.
 - CI is configured to run when source, test, or workflow files change.
-- Current Actions run results must be checked before claiming a green build.
+- Stage 0 build/upload run `47653226301` is green. Full test-and-build CI run `47654345632` is still in progress; no full-suite green result is claimed.
 
 ## Next work
 
