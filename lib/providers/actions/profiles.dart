@@ -173,7 +173,11 @@ class ProfilesAction extends _$ProfilesAction {
         : null;
     try {
       ref.read(profilesProvider.notifier).put(profile);
-      final oldConfig = await _configSnapshot(profile.id);
+      // Only profiles carrying selections need the pre-update config
+      // snapshot for reconciliation; skip the read otherwise.
+      final oldConfig = profile.selectedMap.isEmpty
+          ? null
+          : await _configSnapshot(profile.id);
       final updated = await profile.update(
         validate: (path, key) => _core.validateProfile(path, key),
       );
