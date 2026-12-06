@@ -159,6 +159,10 @@ const shareLinkSchemes = {
   'socks5h',
   'anytls',
   'mierus',
+  // Not a core-supported protocol: listing sstp here only routes such
+  // links to the share-link import path, which reports them as
+  // recognized but unsupported instead of attempting a URL download.
+  'sstp',
 };
 
 const stringListEquality = ListEquality<String>();
