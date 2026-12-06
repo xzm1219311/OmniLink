@@ -350,6 +350,7 @@ void main() {
 
   group('http subscription URLs', () {
     late HttpServer server;
+    late String subUrl;
     var hits = 0;
 
     setUpAll(() async {
@@ -360,6 +361,7 @@ void main() {
         buildNumber: '0',
       );
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      subUrl = 'http://127.0.0.1:${server.port}/sub';
       server.listen((request) {
         hits++;
         request.response
@@ -377,7 +379,6 @@ void main() {
       hits = 0;
     });
 
-    String get subUrl => 'http://127.0.0.1:${server.port}/sub';
 
     testWidgets('asks first and imports nothing when declined', (
       tester,
