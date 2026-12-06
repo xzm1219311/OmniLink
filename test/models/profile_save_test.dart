@@ -56,6 +56,33 @@ void main() {
       });
     });
 
+    test('converts a v2ray-plugin entry, keeping the bare tls switch', () {
+      final input = Uint8List.fromList(utf8.encode(jsonEncode({
+        'servers': [
+          {
+            'server': 'ss.example.com',
+            'server_port': 443,
+            'password': 'secret',
+            'method': 'aes-128-gcm',
+            'remarks': 'V2Ray node',
+            'plugin': 'v2ray-plugin',
+            'plugin_opts': 'tls;host=cdn.example.com;path=/ws',
+          },
+        ],
+      })));
+
+      final normalized = jsonDecode(
+        utf8.decode(normalizeSip008Subscription(input)),
+      ) as Map<String, dynamic>;
+      final proxy = (normalized['proxies'] as List).single as Map;
+      expect(proxy['plugin'], 'v2ray-plugin');
+      expect(proxy['plugin-opts'], {
+        'tls': true,
+        'host': 'cdn.example.com',
+        'path': '/ws',
+      });
+    });
+
     test('does not rewrite ordinary YAML or unrelated JSON', () {
       final yaml = Uint8List.fromList(utf8.encode('proxies: []'));
       final json = Uint8List.fromList(utf8.encode('{"hello":"world"}'));

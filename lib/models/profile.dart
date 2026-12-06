@@ -88,10 +88,16 @@ Uint8List normalizeSip008Subscription(Uint8List bytes) {
       final rawOptions = item['plugin_opts']?.toString() ?? '';
       final options = <String, Object?>{};
       for (final part in rawOptions.split(';')) {
-        final separator = part.indexOf('=');
-        if (separator <= 0) continue;
-        options[part.substring(0, separator).trim()] =
-            part.substring(separator + 1).trim();
+        final trimmed = part.trim();
+        if (trimmed.isEmpty) continue;
+        final separator = trimmed.indexOf('=');
+        if (separator < 0) {
+          // Bare switches (the v2ray-plugin `tls` flag) carry no value.
+          options[trimmed] = true;
+        } else if (separator > 0) {
+          options[trimmed.substring(0, separator).trim()] =
+              trimmed.substring(separator + 1).trim();
+        }
       }
       if (plugin == 'obfs-local') {
         // SIP008/obfs-local option names differ from mihomo's obfs
@@ -133,10 +139,16 @@ int? _sbPort(Object? raw) => switch (raw) {
 Map<String, Object?> _sbPluginOpts(String raw) {
   final options = <String, Object?>{};
   for (final part in raw.split(';')) {
-    final separator = part.indexOf('=');
-    if (separator <= 0) continue;
-    options[part.substring(0, separator).trim()] =
-        part.substring(separator + 1).trim();
+    final trimmed = part.trim();
+    if (trimmed.isEmpty) continue;
+    final separator = trimmed.indexOf('=');
+    if (separator < 0) {
+      // Bare switches (the v2ray-plugin `tls` flag) carry no value.
+      options[trimmed] = true;
+    } else if (separator > 0) {
+      options[trimmed.substring(0, separator).trim()] =
+          trimmed.substring(separator + 1).trim();
+    }
   }
   return options;
 }
@@ -399,6 +411,16 @@ SingBoxConversion convertSingBoxOutbounds(List<Object?> outbounds) {
         proxy['type'] = 'anytls';
         proxy['password'] = password;
         proxy['udp'] = true;
+        final idleCheck = _sbString(item['idle_session_check_interval']);
+        if (idleCheck.isNotEmpty) {
+          proxy['idle-session-check-interval'] = idleCheck;
+        }
+        final idleTimeout = _sbString(item['idle_session_timeout']);
+        if (idleTimeout.isNotEmpty) {
+          proxy['idle-session-timeout'] = idleTimeout;
+        }
+        final minIdle = item['min_idle_session'];
+        if (minIdle is num) proxy['min-idle-session'] = minIdle.toInt();
         _sbApplyTls(proxy, item['tls'], servernameKey: 'sni', setTlsFlag: false);
       case 'hysteria':
         if (!requireServerPort()) continue;
