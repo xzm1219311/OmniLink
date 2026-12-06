@@ -173,6 +173,7 @@ class ProfilesAction extends _$ProfilesAction {
         : null;
     try {
       ref.read(profilesProvider.notifier).put(profile);
+      final oldConfig = await _configSnapshot(profile.id);
       final updated = await profile.update(
         validate: (path, key) => _core.validateProfile(path, key),
       );
@@ -188,6 +189,11 @@ class ProfilesAction extends _$ProfilesAction {
         lastUpdateDate: updated.lastUpdateDate,
       );
       ref.read(profilesProvider.notifier).put(newProfile);
+      await reconcileProfileSelections(
+        profile.id,
+        oldConfig: oldConfig,
+        notify: showLoading,
+      );
       if (profile.id == ref.read(currentProfileIdProvider)) {
         ref
             .read(setupActionProvider.notifier)
@@ -213,6 +219,50 @@ class ProfilesAction extends _$ProfilesAction {
             .stop(profile.updatingKey, operation);
       }
     }
+  }
+
+  /// Reads a profile's saved config for selection reconciliation. A
+  /// profile whose file cannot be read simply skips reconciliation.
+  Future<Map<String, dynamic>?> _configSnapshot(int profileId) async {
+    try {
+      return await _core.readConfig(profileId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Brings a refreshed profile's persisted group selections back in
+  /// line with its new config: a renamed node keeps its selection by
+  /// endpoint identity, a vanished one falls back to automatic
+  /// selection. Returns the names of the groups whose pick was dropped;
+  /// when [notify] is set, dropped picks also raise a one-time banner.
+  Future<List<String>> reconcileProfileSelections(
+    int profileId, {
+    Map<String, dynamic>? oldConfig,
+    bool notify = false,
+  }) async {
+    final profile = ref.read(profilesProvider).getProfile(profileId);
+    if (profile == null || profile.selectedMap.isEmpty) return const [];
+    final newConfig = await _configSnapshot(profileId);
+    if (newConfig == null) return const [];
+    final result = reconcileSelections(
+      selectedMap: profile.selectedMap,
+      oldConfig: oldConfig,
+      newConfig: newConfig,
+    );
+    if (result.remapped.isEmpty && result.dropped.isEmpty) return const [];
+    final latest = ref.read(profilesProvider).getProfile(profileId);
+    if (latest == null) return const [];
+    ref
+        .read(profilesProvider.notifier)
+        .put(latest.copyWith(selectedMap: result.selectedMap));
+    if (notify && result.dropped.isNotEmpty) {
+      dialogs.showBanner(
+        '部分分组的所选节点已在订阅更新后失效，已切回自动选择。',
+        level: BannerLevel.warning,
+      );
+    }
+    return result.dropped;
   }
 
   Future<void> addProfileFormFile() async {

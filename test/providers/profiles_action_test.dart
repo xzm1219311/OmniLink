@@ -509,4 +509,115 @@ void main() {
       await tester.pump(const Duration(seconds: 20));
     });
   });
+
+  group('reconcileProfileSelections', () {
+    Map<String, Object?> leafMap(String name, String secret) => {
+      'name': name,
+      'type': 'vless',
+      'server': 'a.example.com',
+      'port': 443,
+      'uuid': secret,
+    };
+
+    Map<String, dynamic> configOf(
+      List<Map<String, Object?>> proxies,
+      List<Object?> groups,
+    ) => {'proxies': proxies, 'proxy-groups': groups};
+
+    Map<String, Object?> groupOf(String name, List<String> members) => {
+      'name': name,
+      'type': 'select',
+      'proxies': members,
+    };
+
+    Profile seedProfile(Map<String, String> selectedMap) {
+      final profile = Profile.normal(
+        label: 'Sub',
+        url: 'https://example.com/sub',
+      ).copyWith(selectedMap: selectedMap);
+      container.read(profilesProvider.notifier).put(profile);
+      return profile;
+    }
+
+    void stubNewConfig(Map<String, dynamic> config) {
+      when(() => core.readConfig(any())).thenAnswer(
+        (_) async => Map<String, dynamic>.from(config),
+      );
+    }
+
+    test('a renamed node keeps its selection under the new name', () async {
+      final profile = seedProfile({'G': 'Old'});
+      stubNewConfig(
+        configOf([leafMap('New', 'u-1')], [groupOf('G', ['New'])]),
+      );
+
+      final dropped = await container
+          .read(profilesActionProvider.notifier)
+          .reconcileProfileSelections(
+            profile.id,
+            oldConfig: configOf(
+              [leafMap('Old', 'u-1')],
+              [groupOf('G', ['Old'])],
+            ),
+          );
+
+      expect(dropped, isEmpty);
+      final stored = container
+          .read(profilesProvider)
+          .getProfile(profile.id);
+      expect(stored?.selectedMap, {'G': 'New'});
+    });
+
+    test('a vanished node drops the pick back to automatic', () async {
+      final profile = seedProfile({'G': 'Old'});
+      stubNewConfig(
+        configOf([leafMap('Other', 'u-2')], [groupOf('G', ['Other'])]),
+      );
+
+      final dropped = await container
+          .read(profilesActionProvider.notifier)
+          .reconcileProfileSelections(
+            profile.id,
+            oldConfig: configOf(
+              [leafMap('Old', 'u-1')],
+              [groupOf('G', ['Old'])],
+            ),
+          );
+
+      expect(dropped, ['G']);
+      final stored = container
+          .read(profilesProvider)
+          .getProfile(profile.id);
+      expect(stored?.selectedMap, isEmpty);
+    });
+
+    testWidgets('a dropped pick raises the fallback notice when asked', (
+      tester,
+    ) async {
+      final profile = seedProfile({'G': 'Old'});
+      stubNewConfig(
+        configOf([leafMap('Other', 'u-2')], [groupOf('G', ['Other'])]),
+      );
+      await pumpHost(tester);
+
+      late List<String> dropped;
+      final future =
+          container
+              .read(profilesActionProvider.notifier)
+              .reconcileProfileSelections(
+                profile.id,
+                oldConfig: configOf(
+                  [leafMap('Old', 'u-1')],
+                  [groupOf('G', ['Old'])],
+                ),
+                notify: true,
+              )
+              .then((value) => dropped = value);
+      await driveRealAsyncWork(tester, future);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(dropped, ['G']);
+      expect(find.textContaining('已切回自动选择'), findsOne);
+    });
+  });
 }
