@@ -36,6 +36,22 @@ extension type CoreController._(CoreHandlerInterface _interface)
     _instance = null;
   }
 
+  /// Accounting of the most recent [validateProfile] call that had to
+  /// fall back to the core share-link converter (a URI-list
+  /// subscription): which lines imported, which were skipped, and which
+  /// recognized protocols the core cannot run. Validation paths that did
+  /// not convert anything reset it to null, so a stale summary can never
+  /// be attributed to a later import.
+  static UriImportSummary? _lastUriImportSummary;
+
+  /// Returns the recorded URI import accounting and clears it, so each
+  /// conversion is reported at most once.
+  static UriImportSummary? takeUriImportSummary() {
+    final summary = _lastUriImportSummary;
+    _lastUriImportSummary = null;
+    return summary;
+  }
+
   static Future<void> ensureHomeDir() async {
     final homePath = await appPath.homeDirPath;
     final homeDir = Directory(homePath);
@@ -89,6 +105,7 @@ extension type CoreController._(CoreHandlerInterface _interface)
     String path, [
     String ageSecretKey = '',
   ]) async {
+    _lastUriImportSummary = null;
     final file = File(path);
     if (await file.isAgeEncrypted) {
       if (ageSecretKey.isEmpty) {
@@ -111,8 +128,37 @@ extension type CoreController._(CoreHandlerInterface _interface)
     if (proxies.isEmpty) {
       return issue;
     }
+    await _recordUriImportSummary(file, proxies.length);
     await file.safeWriteAsString(await encodeYamlTask({'proxies': proxies}));
     return _interface.validateConfig(path);
+  }
+
+  /// Best-effort per-line accounting for a file the core converter just
+  /// turned into [convertedCount] proxies. The converter is re-run per
+  /// line through the same core API so skipped lines and core-unsupported
+  /// protocols can be named; any failure, or a count that disagrees with
+  /// the whole-file conversion, simply leaves no summary — accounting
+  /// must never break validation.
+  Future<void> _recordUriImportSummary(
+    File file,
+    int convertedCount,
+  ) async {
+    try {
+      final lines = extractUriListLines(await file.readAsString());
+      if (lines == null) {
+        return;
+      }
+      final analysis = await analyzeUriImport(
+        lines,
+        _interface.decodeShareLinks,
+      );
+      if (uriImportTotal(analysis.summary) != convertedCount) {
+        return;
+      }
+      _lastUriImportSummary = analysis.summary;
+    } on Exception {
+      _lastUriImportSummary = null;
+    }
   }
 
   Future<Map<int, String>> validateProxies(List<Map<String, dynamic>> proxies) {

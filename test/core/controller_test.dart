@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/exception.dart';
@@ -163,6 +164,92 @@ void main() {
         );
         verifyNever(() => mock.decryptConfig(any(), any()));
         expect(File(path).readAsStringSync(), 'proxies: []');
+      });
+
+      test('records a URI import summary when content is converted',
+          () async {
+        const lines = [
+          'vless://u@a.example:443#A',
+          'vmess://broken',
+          'sstp://vpn.example.com',
+        ];
+        File(path).writeAsStringSync(
+          base64.encode(utf8.encode(lines.join('\n'))),
+        );
+        var validateCalls = 0;
+        when(() => mock.validateConfig(path)).thenAnswer((_) async {
+          validateCalls++;
+          return validateCalls == 1 ? 'not a config' : null;
+        });
+        when(() => mock.convertProxies(path)).thenAnswer(
+          (_) async => [
+            {'name': 'A', 'type': 'vless'},
+          ],
+        );
+        List<String>? decodedLines;
+        when(() => mock.decodeShareLinks(any())).thenAnswer((
+          invocation,
+        ) async {
+          final input =
+              invocation.positionalArguments.single as List<String>;
+          decodedLines = input;
+          return [
+            for (final line in input)
+              if (line.startsWith('vless://'))
+                [
+                  {'name': 'A', 'type': 'vless'},
+                ]
+              else
+                const <Map<String, dynamic>>[],
+          ];
+        });
+
+        expect(await controller.validateProfile(path), isNull);
+
+        // The core-unsupported line never reaches the converter.
+        expect(decodedLines, ['vless://u@a.example:443#A', 'vmess://broken']);
+        final summary = CoreController.takeUriImportSummary();
+        expect(summary, isNotNull);
+        expect(summary!.importedByType, {'vless': 1});
+        expect(summary.unsupportedByType, {'sstp': 1});
+        expect(summary.skipped, [
+          (item: 'vmess://broken', reason: '无法解析出节点'),
+        ]);
+        // Consumed: a second take returns nothing.
+        expect(CoreController.takeUriImportSummary(), isNull);
+        expect(File(path).readAsStringSync(), contains('proxies'));
+      });
+
+      test('drops the summary when per-line accounting disagrees', () async {
+        File(path).writeAsStringSync('vless://u@a.example:443#A');
+        var validateCalls = 0;
+        when(() => mock.validateConfig(path)).thenAnswer((_) async {
+          validateCalls++;
+          return validateCalls == 1 ? 'not a config' : null;
+        });
+        when(() => mock.convertProxies(path)).thenAnswer(
+          (_) async => [
+            {'name': 'A', 'type': 'vless'},
+            {'name': 'B', 'type': 'vless'},
+          ],
+        );
+        when(() => mock.decodeShareLinks(any())).thenAnswer(
+          (_) async => [
+            [
+              {'name': 'A', 'type': 'vless'},
+            ],
+          ],
+        );
+
+        expect(await controller.validateProfile(path), isNull);
+        expect(CoreController.takeUriImportSummary(), isNull);
+      });
+
+      test('leaves no summary for a plain config', () async {
+        File(path).writeAsStringSync('proxies: []');
+
+        expect(await controller.validateProfile(path), isNull);
+        expect(CoreController.takeUriImportSummary(), isNull);
       });
     });
 
