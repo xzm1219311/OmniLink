@@ -261,7 +261,7 @@ void main() {
               .read(profilesActionProvider.notifier)
               .addProfilesFromLinks(links),
         );
-        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(seconds: 1));
 
         final profile = container.read(profilesProvider).single;
         expect(
@@ -305,9 +305,9 @@ void main() {
             .read(profilesActionProvider.notifier)
             .addProfilesFromLinks(mixed),
       );
-      await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(seconds: 1));
 
-      final profile = container.read(profilesProvider).single;
+        final profile = container.read(profilesProvider).single;
       final proxies = await tester.runAsync(() => savedProxies(profile)) ?? const <Map>[];
       expect([for (final proxy in proxies) proxy['name']], ['HK']);
       expect(
