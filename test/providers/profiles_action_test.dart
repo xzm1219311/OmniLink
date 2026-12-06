@@ -431,6 +431,8 @@ void main() {
         () async => (await profile.file).readAsString(),
       );
       expect(content, contains('proxies'));
+      // Let the HTTP client's keep-alive idle timer lapse.
+      await tester.pump(const Duration(seconds: 20));
     });
 
     testWidgets('does not warn for an https subscription URL', (
@@ -503,6 +505,8 @@ void main() {
       expect(imported.type, ProfileType.file);
       expect(imported.url, isEmpty);
       expect(imported.realAutoUpdate, isFalse);
+      // Let the HTTP client's keep-alive idle timer lapse.
+      await tester.pump(const Duration(seconds: 20));
     });
   });
 }
