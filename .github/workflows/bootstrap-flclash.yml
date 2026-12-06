@@ -1,0 +1,173 @@
+name: LinkChain Stage 0 bootstrap
+
+on:
+  push:
+    branches:
+      - linkchain/stage0-bootstrap
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linkchain-stage0-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  migrate-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: linkchain/stage0-bootstrap
+          fetch-depth: 0
+
+      - name: Fetch pinned FlClash source and submodules
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git clone --depth 1 --branch v0.9.5 --recurse-submodules https://github.com/concord-net/FlClash.git /tmp/flclash
+          test -f /tmp/flclash/pubspec.yaml
+          test -f /tmp/flclash/android/app/build.gradle.kts
+          test -d /tmp/flclash/core/Clash.Meta
+          test -d /tmp/flclash/plugins/prism_ui
+
+      - name: Replace legacy app with FlClash base and apply LinkChain identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rsync -a --delete --exclude='.git' /tmp/flclash/ ./
+          sed -i 's/namespace = "com.follow.clash"/namespace = "com.linkchain.app"/' android/app/build.gradle.kts
+          sed -i 's/applicationId = "com.follow.clash"/applicationId = "com.linkchain.app"/' android/app/build.gradle.kts
+          grep -F 'namespace = "com.linkchain.app"' android/app/build.gradle.kts
+          grep -F 'applicationId = "com.linkchain.app"' android/app/build.gradle.kts
+          cat > .github/workflows/android.yml <<'WORKFLOW'
+          name: LinkChain Android CI
+          on:
+            push:
+              branches:
+                - linkchain/**
+            pull_request:
+              branches:
+                - linkchain/**
+            workflow_dispatch:
+          permissions:
+            contents: read
+          concurrency:
+            group: linkchain-android-${{ github.ref }}
+            cancel-in-progress: true
+          jobs:
+            android-arm64-debug:
+              runs-on: ubuntu-latest
+              timeout-minutes: 90
+              steps:
+                - uses: actions/checkout@v4
+                  with:
+                    submodules: recursive
+                - uses: actions/setup-java@v4
+                  with:
+                    distribution: temurin
+                    java-version: '17'
+                - uses: actions/setup-go@v5
+                  with:
+                    go-version: '1.27.1'
+                - uses: nttld/setup-ndk@v1
+                  id: ndk
+                  with:
+                    ndk-version: r28c
+                    link-to-sdk: true
+                - uses: subosito/flutter-action@v2
+                  with:
+                    channel: stable
+                    flutter-version: '3.50.1'
+                    cache: true
+                - name: Prepare Android Gradle wrapper
+                  working-directory: android
+                  run: |
+                    wrapper="$FLUTTER_ROOT/bin/cache/artifacts/gradle_wrapper"
+                    test -d "$wrapper" || flutter precache
+                    cp -R "$wrapper/." .
+                    chmod +x gradlew
+                    {
+                      echo "flutter.sdk=$FLUTTER_ROOT"
+                      echo "sdk.dir=$ANDROID_HOME"
+                    } > local.properties
+                - name: Install Flutter dependencies
+                  run: flutter pub get
+                - name: Build ARM64 debug APK
+                  env:
+                    ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+                  run: flutter build apk --debug --target-platform android-arm64
+                - name: Upload APK
+                  uses: actions/upload-artifact@v4
+                  with:
+                    name: LinkChain-arm64-debug
+                    path: build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk
+                    if-no-files-found: error
+                    retention-days: 14
+          WORKFLOW
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then
+            git commit -m "Import FlClash v0.9.5 as LinkChain base"
+            git push origin HEAD:linkchain/stage0-bootstrap
+          fi
+
+      - name: Verify imported source and identity
+        run: |
+          test -f lib/main.dart
+          test -f android/app/src/main/AndroidManifest.xml
+          grep -F 'applicationId = "com.linkchain.app"' android/app/build.gradle.kts
+          grep -F 'namespace = "com.linkchain.app"' android/app/build.gradle.kts
+
+      - name: Setup build toolchain
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r28c
+          link-to-sdk: true
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Prepare Android Gradle wrapper
+        working-directory: android
+        run: |
+          wrapper="$FLUTTER_ROOT/bin/cache/artifacts/gradle_wrapper"
+          test -d "$wrapper" || flutter precache
+          cp -R "$wrapper/." .
+          chmod +x gradlew
+          {
+            echo "flutter.sdk=$FLUTTER_ROOT"
+            echo "sdk.dir=$ANDROID_HOME"
+          } > local.properties
+
+      - name: Install dependencies and build ARM64 debug APK
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          flutter pub get
+          flutter build apk --debug --target-platform android-arm64
+
+      - name: Upload LinkChain APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkChain-stage0-arm64-debug
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
