@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -339,7 +340,9 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                     if (nodes.isEmpty()) {
                         item { Text("暂无节点。可以粘贴分享链接导入，或手动填写服务器信息。") }
                     } else {
-                        items(nodes, key = { it.id }) { node ->
+                        // Include the position in the lazy key: older/imported subscriptions can
+                        // contain duplicate endpoint IDs, which otherwise crash LazyColumn on entry.
+                        itemsIndexed(nodes, key = { index, node -> "${node.id}#${index}" }) { _, node ->
                             Card(modifier = Modifier.clickable { selectedNodeId = node.id }) {
                                 ListItem(
                                     headlineContent = { Text(node.name) },
@@ -511,7 +514,10 @@ private fun OmniLinkApp(store: NodeStore, chainStore: ChainSelectionStore, wallp
                     result.onSuccess { parsed ->
                         importReport = parsed
                         var added = 0
-                        val newNodes = parsed.nodes.filterNot { candidate -> nodes.any { it.id == candidate.id } }
+                        // A single subscription may repeat the same endpoint. Keep only the
+                        // first occurrence and also exclude IDs already stored on this device.
+                        val knownIds = nodes.mapTo(mutableSetOf()) { it.id }
+                        val newNodes = parsed.nodes.filter { candidate -> knownIds.add(candidate.id) }
                         added = newNodes.size
                         if (newNodes.isNotEmpty()) {
                             val updated = nodes.toList() + newNodes
