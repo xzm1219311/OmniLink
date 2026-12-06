@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - linkchain/stage0-bootstrap
+    paths:
+      - .github/workflows/bootstrap-flclash.yml
 
 permissions:
   contents: write
@@ -39,10 +41,12 @@ jobs:
         run: |
           set -euxo pipefail
           rsync -a --delete --exclude='.git' --exclude='.github' /tmp/flclash/ ./
-          sed -i 's/namespace = "com.follow.clash"/namespace = "com.linkchain.app"/' android/app/build.gradle.kts
           sed -i 's/applicationId = "com.follow.clash"/applicationId = "com.linkchain.app"/' android/app/build.gradle.kts
-          grep -F 'namespace = "com.linkchain.app"' android/app/build.gradle.kts
+          grep -F 'namespace = "com.follow.clash"' android/app/build.gradle.kts
           grep -F 'applicationId = "com.linkchain.app"' android/app/build.gradle.kts
+          sed -i 's/<string name="app_name">FlClash<\/string>/<string name="app_name">LinkChain<\/string>/' android/common/src/main/res/values/strings.xml
+          sed -i 's/<string name="service_channel_name">FlClash Service<\/string>/<string name="service_channel_name">LinkChain Service<\/string>/' android/common/src/main/res/values/strings.xml
+          touch .linkchain-base
           git add -A
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -56,7 +60,7 @@ jobs:
           test -f lib/main.dart
           test -f android/app/src/main/AndroidManifest.xml
           grep -F 'applicationId = "com.linkchain.app"' android/app/build.gradle.kts
-          grep -F 'namespace = "com.linkchain.app"' android/app/build.gradle.kts
+          grep -F 'namespace = "com.follow.clash"' android/app/build.gradle.kts
 
       - name: Setup Java
         uses: actions/setup-java@v4
