@@ -23,13 +23,15 @@ Branch: `linkchain/stage0-bootstrap`
 ### LinkChain change made
 - SSTP share links are now detected before mihomo conversion and produce an explicit message: recognized but unsupported by the bundled core, counted, and not written to the profile.
 - Added a widget test asserting the SSTP message and that no profile/config is saved.
+- Added SIP008 JSON normalization into mihomo Shadowsocks proxy definitions during profile file save/import. Required fields are checked; malformed entries produce an explicit error instead of being silently dropped.
+- Added tests for SIP008 conversion, plugin option mapping, ordinary YAML/unrelated JSON pass-through, and malformed entries.
 
 ### Not yet implemented / verified
-- SIP008 JSON normalization.
+- sing-box JSON outbound normalization.
 - sing-box JSON outbound normalization.
 - Full per-item import report for all unsupported/malformed URI types.
 - HTTP plaintext one-time warning and HTTPS-only automatic subscription update policy.
-- Broader protocol/transport fixture matrix and passing CI.
+- Broader protocol/transport fixture matrix and passing CI; the new Flutter test run is currently in progress.
 
 ## Stage 2 — Proxy selection
 
