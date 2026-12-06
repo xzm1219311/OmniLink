@@ -70,6 +70,10 @@ class ProfilesAction extends _$ProfilesAction {
     ]) {
       final profile = ref.read(profilesProvider).getProfile(id);
       if (profile == null || !profile.autoUpdate) continue;
+      // Plaintext-HTTP subscriptions are one-time imports; a URL profile
+      // still pointing at one (stored before this rule existed) is never
+      // fetched automatically again.
+      if (isInsecureHttpUrl(profile.url)) continue;
       final isNotNeedUpdate = profile.lastUpdateDate
           ?.add(profile.autoUpdateDuration)
           .isBeforeNow;
@@ -382,6 +386,10 @@ class ProfilesAction extends _$ProfilesAction {
     String ageSecretKey = '',
   }) async {
     _showProfiles();
+    final insecureOnce = !link.isShareLink && isInsecureHttpUrl(link);
+    if (insecureOnce && !await _confirmInsecureHttpImport()) {
+      return;
+    }
     final profile = await globalState.loadingRun(
       tag: LoadingTag.profiles,
       () => link.isShareLink
@@ -391,7 +399,7 @@ class ProfilesAction extends _$ProfilesAction {
                 label: label,
                 url: link,
               ).copyWith(ageSecretKey: ageSecretKey),
-              _download,
+              insecureOnce ? _downloadOnce : _download,
             ),
       title: currentAppLocalizations.addProfile,
     );
@@ -409,17 +417,33 @@ class ProfilesAction extends _$ProfilesAction {
       for (final link in links)
         if (link.isShareLink) link,
     ];
+    // One warning covers every plaintext-HTTP link in the batch; when it
+    // is declined those links are skipped and the rest still import.
+    final hasInsecure = links.any(
+      (link) => !link.isShareLink && isInsecureHttpUrl(link),
+    );
+    final importInsecureOnce =
+        !hasInsecure || await _confirmInsecureHttpImport();
+    final items = <({Profile profile, List<String> shareLinks, bool once})>[];
+    for (final link in links) {
+      if (!link.isShareLink) {
+        if (isInsecureHttpUrl(link) && !importInsecureOnce) continue;
+        items.add((
+          profile: Profile.normal(url: link),
+          shareLinks: const <String>[],
+          once: isInsecureHttpUrl(link),
+        ));
+      } else if (link == shareLinks.first) {
+        items.add((profile: Profile.normal(), shareLinks: shareLinks, once: false));
+      }
+    }
     await globalState.batchRun(
-      [
-        for (final link in links)
-          if (!link.isShareLink)
-            (profile: Profile.normal(url: link), shareLinks: const <String>[])
-          else if (link == shareLinks.first)
-            (profile: Profile.normal(), shareLinks: shareLinks),
-      ],
+      items,
       (item) async => putProfile(
         await (item.shareLinks.isEmpty
-            ? _download(item.profile)
+            ? (item.once
+                  ? _downloadOnce(item.profile)
+                  : _download(item.profile))
             : _fromShareLinks(item.profile, item.shareLinks)),
       ),
       label: (item) => item.shareLinks.firstOrNull ?? item.profile.url,
@@ -433,6 +457,36 @@ class ProfilesAction extends _$ProfilesAction {
     return profile.update(
       validate: (path, key) => _core.validateProfile(path, key),
     );
+  }
+
+  /// Downloads a plaintext-HTTP subscription exactly once. The stored
+  /// profile keeps the downloaded file (same id, hence the same file
+  /// name) but becomes a file profile with no URL and no auto-update, so
+  /// it can never enter the update lists: updateProfiles and
+  /// autoUpdateProfiles only apply to URL profiles, and
+  /// Profile.realAutoUpdate is false for file profiles.
+  Future<Profile> _downloadOnce(Profile profile) async {
+    final downloaded = await _download(profile);
+    return downloaded.copyWith(
+      type: ProfileType.file,
+      url: '',
+      autoUpdate: false,
+    );
+  }
+
+  /// The one-time warning shown before a plaintext-HTTP subscription is
+  /// fetched: its content, node credentials included, crosses the network
+  /// readable and modifiable by anyone on the path.
+  Future<bool> _confirmInsecureHttpImport() async {
+    final confirmed = await dialogs.showMessage(
+      title: '安全提示',
+      message: const TextSpan(
+        text: '该订阅使用 HTTP 明文传输，订阅内容（包含节点凭据）可能被窃听或篡改。\n'
+            '继续后仅导入这一次：不保存订阅链接，不会加入自动更新。',
+      ),
+      confirmText: '继续导入',
+    );
+    return confirmed == true;
   }
 
   Future<Profile> _withAgeSecretKey(

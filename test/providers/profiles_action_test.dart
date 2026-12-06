@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:yaml/yaml.dart';
 
 import '../helpers/app_paths.dart';
@@ -344,6 +345,159 @@ void main() {
       );
       expect(container.read(profilesProvider), isEmpty);
       verifyNever(() => core.validateConfig(any()));
+    });
+  });
+
+  group('http subscription URLs', () {
+    late HttpServer server;
+    var hits = 0;
+
+    setUpAll(() async {
+      globalState.packageInfo = PackageInfo(
+        appName: 'FlClash',
+        packageName: 'com.follow.clash',
+        version: '0.0.0',
+        buildNumber: '0',
+      );
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) {
+        hits++;
+        request.response
+          ..headers.contentType = ContentType('text', 'plain')
+          ..write('proxies: []')
+          ..close();
+      });
+    });
+
+    tearDownAll(() async {
+      await server.close(force: true);
+    });
+
+    setUp(() {
+      hits = 0;
+    });
+
+    String get subUrl => 'http://127.0.0.1:${server.port}/sub';
+
+    testWidgets('asks first and imports nothing when declined', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+
+      final future = container
+          .read(profilesActionProvider.notifier)
+          .addProfileFromLink(subUrl);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('安全提示'), findsOne);
+      expect(find.textContaining('HTTP 明文'), findsOne);
+
+      await tester.tap(find.text('Cancel'));
+      await driveRealAsyncWork(tester, future);
+
+      expect(container.read(profilesProvider), isEmpty);
+      expect(hits, 0);
+    });
+
+    testWidgets('imports once and stores no updatable subscription', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+
+      final future = container
+          .read(profilesActionProvider.notifier)
+          .addProfileFromLink(subUrl);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('安全提示'), findsOne);
+
+      await tester.tap(find.text('继续导入'));
+      await driveRealAsyncWork(tester, future);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(hits, 1);
+      final profile = container.read(profilesProvider).single;
+      expect(profile.type, ProfileType.file);
+      expect(profile.url, isEmpty);
+      expect(profile.autoUpdate, isFalse);
+      expect(profile.realAutoUpdate, isFalse);
+      final content = await tester.runAsync(
+        () async => (await profile.file).readAsString(),
+      );
+      expect(content, contains('proxies'));
+    });
+
+    testWidgets('does not warn for an https subscription URL', (
+      tester,
+    ) async {
+      await pumpHost(tester);
+
+      final future = container
+          .read(profilesActionProvider.notifier)
+          .addProfileFromLink('https://127.0.0.1:9/sub');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('安全提示'), findsNothing);
+
+      await driveRealAsyncWork(tester, future);
+      await tester.pump(const Duration(seconds: 1));
+      expect(container.read(profilesProvider), isEmpty);
+    });
+
+    testWidgets('a batch warns once; declining skips only the http link', (
+      tester,
+    ) async {
+      const link = 'vless://id@hk.example.com:443#HK';
+      decodesTo(link, [
+        {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
+      ]);
+      await pumpHost(tester);
+
+      final future = container
+          .read(profilesActionProvider.notifier)
+          .addProfilesFromLinks([subUrl, link]);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('安全提示'), findsOne);
+
+      await tester.tap(find.text('Cancel'));
+      await driveRealAsyncWork(tester, future);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(hits, 0);
+      final profiles = container.read(profilesProvider);
+      expect(profiles, hasLength(1));
+      expect(profiles.single.label, 'HK');
+    });
+
+    testWidgets('a batch confirmed imports http once, as a file profile', (
+      tester,
+    ) async {
+      const link = 'vless://id@hk.example.com:443#HK';
+      decodesTo(link, [
+        {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
+      ]);
+      await pumpHost(tester);
+
+      final future = container
+          .read(profilesActionProvider.notifier)
+          .addProfilesFromLinks([subUrl, link]);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('安全提示'), findsOne);
+
+      await tester.tap(find.text('继续导入'));
+      await driveRealAsyncWork(tester, future);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(hits, 1);
+      final profiles = container.read(profilesProvider);
+      expect(profiles, hasLength(2));
+      final imported = profiles.firstWhere((p) => p.label != 'HK');
+      expect(imported.type, ProfileType.file);
+      expect(imported.url, isEmpty);
+      expect(imported.realAutoUpdate, isFalse);
     });
   });
 }
