@@ -127,6 +127,27 @@ void main() {
       expect((await savedProxies(profile)).single['name'], 'DIRECT-01');
     });
 
+    testWidgets('reports SSTP as recognized but unsupported', (
+      tester,
+    ) async {
+      const link = 'sstp://vpn.example.com';
+      await pumpHost(tester);
+
+      await container
+          .read(profilesActionProvider.notifier)
+          .addProfileFromLink(link);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('已识别但内核不支持：SSTP ×1，未写入配置。请移除 SSTP 链接后重新导入。'),
+        findsOne,
+      );
+      expect(container.read(profilesProvider), isEmpty);
+      verifyNever(() => core.decodeShareLinks(any()));
+      verifyNever(() => core.validateConfig(any()));
+    });
+
     testWidgets('reports a link no proxy can be read from and adds nothing', (
       tester,
     ) async {
