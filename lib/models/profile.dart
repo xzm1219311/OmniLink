@@ -109,6 +109,516 @@ Uint8List normalizeSip008Subscription(Uint8List bytes) {
 }
 
 
+
+/// Result of converting sing-box outbounds: the mihomo proxies that were
+/// converted, the structural (non-node) outbound types that were skipped,
+/// and human-readable reasons for entries that could not be converted.
+typedef SingBoxConversion = ({
+  List<Map<String, Object?>> proxies,
+  List<String> skipped,
+  List<String> unsupported,
+});
+
+const _singBoxStructuralTypes = {'selector', 'urltest', 'direct', 'dns', 'block'};
+
+String _sbString(Object? value) => value?.toString().trim() ?? '';
+
+int? _sbPort(Object? raw) => switch (raw) {
+      int value => value,
+      num value => value.toInt(),
+      String value => int.tryParse(value.trim()),
+      _ => null,
+    };
+
+Map<String, Object?> _sbPluginOpts(String raw) {
+  final options = <String, Object?>{};
+  for (final part in raw.split(';')) {
+    final separator = part.indexOf('=');
+    if (separator <= 0) continue;
+    options[part.substring(0, separator).trim()] =
+        part.substring(separator + 1).trim();
+  }
+  return options;
+}
+
+/// Translate a sing-box shadowsocks plugin name/options pair into the
+/// mihomo plugin/plugin-opts schema (same rules as the SIP008 converter).
+void _sbApplyPlugin(
+  Map<String, Object?> proxy,
+  Object? pluginRaw,
+  Object? optsRaw,
+) {
+  final plugin = _sbString(pluginRaw);
+  if (plugin.isEmpty) return;
+  proxy['plugin'] = plugin == 'obfs-local' ? 'obfs' : plugin;
+  final options = _sbPluginOpts(optsRaw?.toString() ?? '');
+  if (plugin == 'obfs-local') {
+    final mode = options.remove('obfs');
+    if (mode != null) options['mode'] = mode;
+    final host = options.remove('obfs-host');
+    if (host != null) options['host'] = host;
+  }
+  if (options.isNotEmpty) proxy['plugin-opts'] = options;
+}
+
+/// Apply a sing-box TLS object. [servernameKey] is 'servername' for
+/// vmess/vless and 'sni' for the protocols whose mihomo schema uses sni.
+/// Protocols in the sni group have TLS built in, so no 'tls' flag is set
+/// for them; vmess/vless/http get an explicit flag.
+void _sbApplyTls(
+  Map<String, Object?> proxy,
+  Object? tlsRaw, {
+  required String servernameKey,
+  required bool setTlsFlag,
+}) {
+  if (tlsRaw is! Map) return;
+  if (tlsRaw['enabled'] == false) return;
+  if (setTlsFlag) proxy['tls'] = true;
+  final serverName = _sbString(tlsRaw['server_name']);
+  if (serverName.isNotEmpty) proxy[servernameKey] = serverName;
+  if (tlsRaw['insecure'] == true) proxy['skip-cert-verify'] = true;
+  final alpn = tlsRaw['alpn'];
+  if (alpn is List && alpn.isNotEmpty) {
+    proxy['alpn'] = alpn.map((e) => e.toString()).toList();
+  }
+  final utls = tlsRaw['utls'];
+  if (utls is Map && utls['enabled'] != false) {
+    final fingerprint = _sbString(utls['fingerprint']);
+    if (fingerprint.isNotEmpty) proxy['client-fingerprint'] = fingerprint;
+  }
+  final reality = tlsRaw['reality'];
+  if (reality is Map && reality['enabled'] != false) {
+    if (setTlsFlag) proxy['tls'] = true;
+    final realityOpts = <String, Object?>{};
+    final publicKey = _sbString(reality['public_key']);
+    if (publicKey.isNotEmpty) realityOpts['public-key'] = publicKey;
+    final shortId = _sbString(reality['short_id']);
+    if (shortId.isNotEmpty) realityOpts['short-id'] = shortId;
+    if (realityOpts.isNotEmpty) proxy['reality-opts'] = realityOpts;
+  }
+}
+
+/// Apply a sing-box transport object (ws/grpc/http/httpupgrade) using the
+/// mihomo network + *-opts schema. Returns false for transports mihomo
+/// cannot express (for example quic).
+bool _sbApplyTransport(Map<String, Object?> proxy, Object? transportRaw) {
+  if (transportRaw is! Map) return true;
+  final type = _sbString(transportRaw['type']);
+  if (type.isEmpty || type == 'tcp') return true;
+  final headers = transportRaw['headers'];
+  String? hostHeader;
+  if (headers is Map) {
+    final host = headers['Host'] ?? headers['host'];
+    if (host is List && host.isNotEmpty) {
+      hostHeader = host.first.toString();
+    } else if (host != null) {
+      hostHeader = host.toString();
+    }
+  }
+  switch (type) {
+    case 'ws':
+      proxy['network'] = 'ws';
+      final opts = <String, Object?>{};
+      final path = _sbString(transportRaw['path']);
+      if (path.isNotEmpty) opts['path'] = path;
+      if (hostHeader != null) opts['headers'] = {'Host': hostHeader};
+      if (opts.isNotEmpty) proxy['ws-opts'] = opts;
+      return true;
+    case 'httpupgrade':
+      proxy['network'] = 'ws';
+      final opts = <String, Object?>{'v2ray-http-upgrade': true};
+      final path = _sbString(transportRaw['path']);
+      if (path.isNotEmpty) opts['path'] = path;
+      if (hostHeader != null) opts['headers'] = {'Host': hostHeader};
+      proxy['ws-opts'] = opts;
+      return true;
+    case 'grpc':
+      proxy['network'] = 'grpc';
+      final serviceName = _sbString(transportRaw['service_name']);
+      if (serviceName.isNotEmpty) {
+        proxy['grpc-opts'] = {'grpc-service-name': serviceName};
+      }
+      return true;
+    case 'http':
+      proxy['network'] = 'http';
+      final opts = <String, Object?>{};
+      final rawPath = transportRaw['path'];
+      final path = rawPath is List && rawPath.isNotEmpty
+          ? rawPath.first.toString()
+          : _sbString(rawPath);
+      if (path.isNotEmpty) opts['path'] = [path];
+      if (hostHeader != null) opts['headers'] = {'Host': [hostHeader]};
+      if (opts.isNotEmpty) proxy['http-opts'] = opts;
+      return true;
+    default:
+      return false;
+  }
+}
+
+String _sbBandwidth(Object? mbpsRaw, Object? stringRaw) {
+  final mbps = _sbPort(mbpsRaw);
+  if (mbps != null) return '$mbps Mbps';
+  return _sbString(stringRaw);
+}
+
+/// Convert sing-box [outbounds] into mihomo proxies. Structural outbounds
+/// (selector/urltest/direct/dns/block) are counted in `skipped`; node
+/// types mihomo cannot express, and malformed node entries, are reported
+/// in `unsupported` with reasons instead of being silently dropped.
+SingBoxConversion convertSingBoxOutbounds(List<Object?> outbounds) {
+  final proxies = <Map<String, Object?>>[];
+  final skipped = <String>[];
+  final unsupported = <String>[];
+  final usedNames = <String>{};
+  final tagToName = <String, String>{};
+  final detours = <Map<String, Object?>, String>{};
+
+  String uniqueName(String base) {
+    var name = base;
+    if (usedNames.contains(name)) {
+      var suffix = 2;
+      while (usedNames.contains('$name ($suffix)')) {
+        suffix++;
+      }
+      name = '$name ($suffix)';
+    }
+    usedNames.add(name);
+    return name;
+  }
+
+  for (var index = 0; index < outbounds.length; index++) {
+    final item = outbounds[index];
+    if (item is! Map) {
+      unsupported.add('第${index + 1}个出站格式无效');
+      continue;
+    }
+    final type = _sbString(item['type']);
+    if (type.isEmpty) {
+      unsupported.add('第${index + 1}个出站缺少 type');
+      continue;
+    }
+    if (_singBoxStructuralTypes.contains(type)) {
+      skipped.add(type);
+      continue;
+    }
+    final tag = _sbString(item['tag']);
+    final name = uniqueName(tag.isNotEmpty ? tag : 'sing-box-${index + 1}');
+    if (tag.isNotEmpty) tagToName[tag] = name;
+    final proxy = <String, Object?>{'name': name};
+
+    bool requireServerPort() {
+      final server = _sbString(item['server']);
+      final port = _sbPort(item['server_port'] ?? item['port']);
+      if (server.isEmpty || port == null || port < 1 || port > 65535) {
+        unsupported.add('$name（$type）：缺少有效的服务器地址或端口');
+        return false;
+      }
+      proxy['server'] = server;
+      proxy['port'] = port;
+      return true;
+    }
+
+    switch (type) {
+      case 'shadowsocks':
+        if (!requireServerPort()) continue;
+        final method = _sbString(item['method']);
+        final password = item['password']?.toString() ?? '';
+        if (method.isEmpty || password.isEmpty) {
+          unsupported.add('$name（ss）：缺少加密方式或密码');
+          continue;
+        }
+        proxy['type'] = 'ss';
+        proxy['cipher'] = method;
+        proxy['password'] = password;
+        proxy['udp'] = true;
+        _sbApplyPlugin(proxy, item['plugin'], item['plugin_opts']);
+      case 'vmess':
+        if (!requireServerPort()) continue;
+        final uuid = _sbString(item['uuid']);
+        if (uuid.isEmpty) {
+          unsupported.add('$name（vmess）：缺少 uuid');
+          continue;
+        }
+        proxy['type'] = 'vmess';
+        proxy['uuid'] = uuid;
+        final alterId = _sbPort(item['alter_id']);
+        if (alterId != null) proxy['alterId'] = alterId;
+        final security = _sbString(item['security']);
+        if (security.isNotEmpty) proxy['cipher'] = security;
+        proxy['udp'] = true;
+        if (!_sbApplyTransport(proxy, item['transport'])) {
+          unsupported.add('$name（vmess）：transport 类型不受 mihomo 支持');
+          continue;
+        }
+        _sbApplyTls(proxy, item['tls'],
+            servernameKey: 'servername', setTlsFlag: true);
+      case 'vless':
+        if (!requireServerPort()) continue;
+        final uuid = _sbString(item['uuid']);
+        if (uuid.isEmpty) {
+          unsupported.add('$name（vless）：缺少 uuid');
+          continue;
+        }
+        proxy['type'] = 'vless';
+        proxy['uuid'] = uuid;
+        final flow = _sbString(item['flow']);
+        if (flow.isNotEmpty) proxy['flow'] = flow;
+        final packetEncoding = _sbString(item['packet_encoding']);
+        if (packetEncoding.isNotEmpty) {
+          proxy['packet-encoding'] = packetEncoding;
+        }
+        proxy['udp'] = true;
+        if (!_sbApplyTransport(proxy, item['transport'])) {
+          unsupported.add('$name（vless）：transport 类型不受 mihomo 支持');
+          continue;
+        }
+        _sbApplyTls(proxy, item['tls'],
+            servernameKey: 'servername', setTlsFlag: true);
+      case 'trojan':
+        if (!requireServerPort()) continue;
+        final password = item['password']?.toString() ?? '';
+        if (password.isEmpty) {
+          unsupported.add('$name（trojan）：缺少密码');
+          continue;
+        }
+        proxy['type'] = 'trojan';
+        proxy['password'] = password;
+        proxy['udp'] = true;
+        if (!_sbApplyTransport(proxy, item['transport'])) {
+          unsupported.add('$name（trojan）：transport 类型不受 mihomo 支持');
+          continue;
+        }
+        _sbApplyTls(proxy, item['tls'], servernameKey: 'sni', setTlsFlag: false);
+      case 'anytls':
+        if (!requireServerPort()) continue;
+        final password = item['password']?.toString() ?? '';
+        if (password.isEmpty) {
+          unsupported.add('$name（anytls）：缺少密码');
+          continue;
+        }
+        proxy['type'] = 'anytls';
+        proxy['password'] = password;
+        proxy['udp'] = true;
+        _sbApplyTls(proxy, item['tls'], servernameKey: 'sni', setTlsFlag: false);
+      case 'hysteria':
+        if (!requireServerPort()) continue;
+        proxy['type'] = 'hysteria';
+        final up = _sbBandwidth(item['up_mbps'], item['up']);
+        if (up.isNotEmpty) proxy['up'] = up;
+        final down = _sbBandwidth(item['down_mbps'], item['down']);
+        if (down.isNotEmpty) proxy['down'] = down;
+        final auth = _sbString(item['auth_str'] ?? item['auth']);
+        if (auth.isNotEmpty) proxy['auth-str'] = auth;
+        final obfs = _sbString(item['obfs']);
+        if (obfs.isNotEmpty) proxy['obfs'] = obfs;
+        _sbApplyTls(proxy, item['tls'], servernameKey: 'sni', setTlsFlag: false);
+      case 'hysteria2':
+        if (!requireServerPort()) continue;
+        final password = item['password']?.toString() ?? '';
+        if (password.isEmpty) {
+          unsupported.add('$name（hysteria2）：缺少密码');
+          continue;
+        }
+        proxy['type'] = 'hysteria2';
+        proxy['password'] = password;
+        final up = _sbBandwidth(item['up_mbps'], item['up']);
+        if (up.isNotEmpty) proxy['up'] = up;
+        final down = _sbBandwidth(item['down_mbps'], item['down']);
+        if (down.isNotEmpty) proxy['down'] = down;
+        final obfs = item['obfs'];
+        if (obfs is Map) {
+          final obfsType = _sbString(obfs['type']);
+          final obfsPassword = obfs['password']?.toString() ?? '';
+          if (obfsType.isNotEmpty) proxy['obfs'] = obfsType;
+          if (obfsPassword.isNotEmpty) proxy['obfs-password'] = obfsPassword;
+        }
+        _sbApplyTls(proxy, item['tls'], servernameKey: 'sni', setTlsFlag: false);
+      case 'tuic':
+        if (!requireServerPort()) continue;
+        final uuid = _sbString(item['uuid']);
+        final password = item['password']?.toString() ?? '';
+        if (uuid.isEmpty || password.isEmpty) {
+          unsupported.add('$name（tuic）：缺少 uuid 或密码');
+          continue;
+        }
+        proxy['type'] = 'tuic';
+        proxy['uuid'] = uuid;
+        proxy['password'] = password;
+        final congestion = _sbString(item['congestion_control']);
+        if (congestion.isNotEmpty) {
+          proxy['congestion-controller'] = congestion;
+        }
+        final udpRelayMode = _sbString(item['udp_relay_mode']);
+        if (udpRelayMode.isNotEmpty) proxy['udp-relay-mode'] = udpRelayMode;
+        if (item['zero_rtt_handshake'] == true) proxy['zero-rtt'] = true;
+        _sbApplyTls(proxy, item['tls'], servernameKey: 'sni', setTlsFlag: false);
+      case 'wireguard':
+        final peers = item['peers'];
+        if (peers is! List || peers.isEmpty || peers.first is! Map) {
+          unsupported.add('$name（wireguard）：缺少 peers');
+          continue;
+        }
+        final privateKey = _sbString(item['private_key']);
+        if (privateKey.isEmpty) {
+          unsupported.add('$name（wireguard）：缺少 private_key');
+          continue;
+        }
+        proxy['type'] = 'wireguard';
+        proxy['private-key'] = privateKey;
+        proxy['udp'] = true;
+        final addresses = item['local_address'];
+        if (addresses is List) {
+          for (final address in addresses) {
+            final text = address.toString();
+            final ip = text.split('/').first.trim();
+            if (ip.contains(':')) {
+              proxy['ipv6'] = ip;
+            } else if (ip.isNotEmpty) {
+              proxy['ip'] = ip;
+            }
+          }
+        }
+        Map<String, Object?> convertPeer(Map peer) {
+          final converted = <String, Object?>{
+            'server': _sbString(peer['address']),
+            'port': _sbPort(peer['port']),
+            'public-key': _sbString(peer['public_key']),
+          };
+          final preSharedKey = _sbString(peer['pre_shared_key']);
+          if (preSharedKey.isNotEmpty) {
+            converted['pre-shared-key'] = preSharedKey;
+          }
+          final allowedIps = peer['allowed_ips'];
+          if (allowedIps is List && allowedIps.isNotEmpty) {
+            converted['allowed-ips'] =
+                allowedIps.map((e) => e.toString()).toList();
+          }
+          final reserved = peer['reserved'];
+          if (reserved is List && reserved.isNotEmpty) {
+            converted['reserved'] =
+                reserved.map((e) => _sbPort(e) ?? 0).toList();
+          }
+          return converted;
+        }
+
+        if (peers.length == 1) {
+          final peer = convertPeer(peers.first as Map);
+          if (_sbString(peer['server']).isEmpty || peer['port'] == null) {
+            unsupported.add('$name（wireguard）：peer 缺少地址或端口');
+            continue;
+          }
+          proxy.addAll(peer);
+        } else {
+          proxy['peers'] = peers
+              .whereType<Map>()
+              .map(convertPeer)
+              .toList(growable: false);
+        }
+        final mtu = _sbPort(item['mtu']);
+        if (mtu != null) proxy['mtu'] = mtu;
+      case 'socks':
+        if (!requireServerPort()) continue;
+        final version = _sbString(item['version']);
+        if (version == '4' || version == '4a') {
+          unsupported.add('$name（socks）：mihomo 不支持 SOCKS4');
+          continue;
+        }
+        proxy['type'] = 'socks5';
+        final username = _sbString(item['username']);
+        if (username.isNotEmpty) proxy['username'] = username;
+        final password = item['password']?.toString() ?? '';
+        if (password.isNotEmpty) proxy['password'] = password;
+        proxy['udp'] = true;
+      case 'http':
+        if (!requireServerPort()) continue;
+        proxy['type'] = 'http';
+        final username = _sbString(item['username']);
+        if (username.isNotEmpty) proxy['username'] = username;
+        final password = item['password']?.toString() ?? '';
+        if (password.isNotEmpty) proxy['password'] = password;
+        _sbApplyTls(proxy, item['tls'], servernameKey: 'sni', setTlsFlag: true);
+      case 'ssh':
+        if (!requireServerPort()) continue;
+        proxy['type'] = 'ssh';
+        final user = _sbString(item['user']);
+        if (user.isNotEmpty) proxy['username'] = user;
+        final password = item['password']?.toString() ?? '';
+        if (password.isNotEmpty) proxy['password'] = password;
+        final privateKey = _sbString(item['private_key']);
+        if (privateKey.isNotEmpty) proxy['private-key'] = privateKey;
+        final privateKeyPassphrase = _sbString(item['private_key_passphrase']);
+        if (privateKeyPassphrase.isNotEmpty) {
+          proxy['private-key-passphrase'] = privateKeyPassphrase;
+        }
+        final hostKey = item['host_key'];
+        if (hostKey is List && hostKey.isNotEmpty) {
+          proxy['host-key'] = hostKey.map((e) => e.toString()).toList();
+        }
+      default:
+        unsupported.add('$name（$type）：mihomo 不支持该出站类型');
+        continue;
+    }
+
+    final detour = _sbString(item['detour']);
+    if (detour.isNotEmpty) detours[proxy] = detour;
+    proxies.add(proxy);
+  }
+
+  // Resolve sing-box detour references into mihomo dialer-proxy, using
+  // the tag -> name mapping built above.
+  for (final proxy in proxies) {
+    final detour = detours[proxy];
+    if (detour == null) continue;
+    final target = tagToName[detour];
+    if (target == null || target == proxy['name']) {
+      unsupported.add('${proxy['name']}：detour 指向不存在的出站 $detour');
+    } else {
+      proxy['dialer-proxy'] = target;
+    }
+  }
+
+  return (proxies: proxies, skipped: skipped, unsupported: unsupported);
+}
+
+/// Convert a sing-box JSON document (top-level `outbounds`) into a
+/// mihomo-compatible JSON document. Documents that are not sing-box JSON
+/// are returned untouched. Unsupported node types abort the import with
+/// an explicit message instead of being silently dropped.
+Uint8List normalizeSingBoxSubscription(Uint8List bytes) {
+  final String source;
+  try {
+    source = utf8.decode(bytes).trim();
+  } on FormatException {
+    return bytes;
+  }
+  if (!source.startsWith('{')) return bytes;
+
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(source);
+  } on FormatException {
+    return bytes;
+  }
+  if (decoded is! Map || decoded['outbounds'] is! List) return bytes;
+
+  final outbounds = decoded['outbounds'] as List;
+  if (outbounds.isEmpty) {
+    throw MessageException('sing-box 订阅中没有可导入的出站节点。');
+  }
+  final result = convertSingBoxOutbounds(outbounds);
+  if (result.unsupported.isNotEmpty) {
+    throw MessageException(
+      'sing-box 订阅包含无法导入的出站，未导入：${result.unsupported.join('；')}。',
+    );
+  }
+  if (result.proxies.isEmpty) {
+    throw MessageException(
+      'sing-box 订阅中没有可导入的节点出站（已跳过分组/直连等非节点出站 ${result.skipped.length} 个）。',
+    );
+  }
+  return Uint8List.fromList(utf8.encode(jsonEncode({'proxies': result.proxies})));
+}
+
 @freezed
 abstract class SubscriptionInfo with _$SubscriptionInfo {
   const factory SubscriptionInfo({
@@ -297,7 +807,9 @@ extension ProfileExtension on Profile {
     Uint8List bytes, {
     required ValidateConfig validate,
   }) async {
-    final normalizedBytes = normalizeSip008Subscription(bytes);
+    final normalizedBytes = normalizeSingBoxSubscription(
+      normalizeSip008Subscription(bytes),
+    );
     final path = await appPath.tempFilePath;
     final tempFile = File(path);
     await tempFile.safeWriteAsBytes(normalizedBytes);
