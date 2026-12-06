@@ -804,6 +804,118 @@ String describeUriImportSummary(UriImportSummary summary) {
 /// URL profiles.
 bool isInsecureHttpUrl(String link) => link.webUri?.scheme == 'http';
 
+/// Identity of a leaf proxy endpoint: the fields that make two entries
+/// the same node even when a subscription update renames it. Returns
+/// null when the entry does not carry enough information to identify
+/// it (groups, incomplete entries).
+String? proxyEndpointIdentity(Map proxy) {
+  final type = proxy['type'];
+  final server = proxy['server'];
+  final port = proxy['port'];
+  if (type is! String || type.isEmpty) return null;
+  if (server is! String || server.isEmpty) return null;
+  if (port == null) return null;
+  final secret =
+      proxy['password'] ?? proxy['uuid'] ?? proxy['private-key'] ?? '';
+  return '$type|$server|$port|$secret';
+}
+
+typedef SelectionReconcileResult = ({
+  Map<String, String> selectedMap,
+  List<String> remapped,
+  List<String> dropped,
+});
+
+/// Reconciles persisted group selections with a refreshed profile
+/// config. A pick survives when its node is still a member of the
+/// group; when the node was renamed but an endpoint-identical node is
+/// a member, the pick follows it to the new name; when the node (or
+/// the group itself) is gone, the pick is dropped so the group falls
+/// back to automatic selection. Groups fed by proxy providers cannot
+/// be verified this way and keep their picks, as do groups unknown to
+/// both configs (built-ins). Without both configs nothing is touched.
+SelectionReconcileResult reconcileSelections({
+  required Map<String, String> selectedMap,
+  required Map<String, dynamic>? oldConfig,
+  required Map<String, dynamic>? newConfig,
+}) {
+  final kept = Map<String, String>.from(selectedMap);
+  final remapped = <String>[];
+  final dropped = <String>[];
+  if (oldConfig == null || newConfig == null) {
+    return (selectedMap: kept, remapped: remapped, dropped: dropped);
+  }
+  final oldGroups = _configGroups(oldConfig);
+  final newGroups = _configGroups(newConfig);
+  final oldProxies = _configProxies(oldConfig);
+  final newProxies = _configProxies(newConfig);
+  for (final entry in selectedMap.entries) {
+    final group = entry.key;
+    final pick = entry.value;
+    if (pick.isEmpty) continue;
+    final oldGroup = oldGroups[group];
+    final newGroup = newGroups[group];
+    if (oldGroup == null && newGroup == null) continue;
+    if (newGroup == null) {
+      kept.remove(group);
+      dropped.add(group);
+      continue;
+    }
+    final use = newGroup['use'];
+    if (use is List && use.isNotEmpty) continue;
+    final members = newGroup['proxies'];
+    if (members is! List) continue;
+    final memberNames = members.whereType<String>().toSet();
+    if (memberNames.contains(pick)) continue;
+    final oldLeaf = oldProxies[pick];
+    final identity = oldLeaf == null ? null : proxyEndpointIdentity(oldLeaf);
+    String? renamed;
+    if (identity != null) {
+      for (final candidate in newProxies.entries) {
+        if (!memberNames.contains(candidate.key)) continue;
+        if (proxyEndpointIdentity(candidate.value) == identity) {
+          renamed = candidate.key;
+          break;
+        }
+      }
+    }
+    if (renamed != null) {
+      kept[group] = renamed;
+      remapped.add(group);
+    } else {
+      kept.remove(group);
+      dropped.add(group);
+    }
+  }
+  return (selectedMap: kept, remapped: remapped, dropped: dropped);
+}
+
+Map<String, Map> _configGroups(Map<String, dynamic> config) {
+  final groups = <String, Map>{};
+  final list = config['proxy-groups'];
+  if (list is List) {
+    for (final group in list) {
+      if (group is Map && group['name'] is String) {
+        groups[group['name'] as String] = group;
+      }
+    }
+  }
+  return groups;
+}
+
+Map<String, Map> _configProxies(Map<String, dynamic> config) {
+  final proxies = <String, Map>{};
+  final list = config['proxies'];
+  if (list is List) {
+    for (final proxy in list) {
+      if (proxy is Map && proxy['name'] is String) {
+        proxies[proxy['name'] as String] = proxy;
+      }
+    }
+  }
+  return proxies;
+}
+
 @freezed
 abstract class SubscriptionInfo with _$SubscriptionInfo {
   const factory SubscriptionInfo({
