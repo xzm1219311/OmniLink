@@ -24,6 +24,56 @@ void main() {
     } catch (_) {}
   });
 
+  group('SIP008 normalization', () {
+    test('converts servers to mihomo Shadowsocks proxies', () {
+      final input = Uint8List.fromList(utf8.encode(jsonEncode({
+        'servers': [
+          {
+            'server': 'ss.example.com',
+            'server_port': 8388,
+            'password': 'secret',
+            'method': 'chacha20-ietf-poly1305',
+            'remarks': 'Test node',
+            'plugin': 'obfs-local',
+            'plugin_opts': 'obfs=tls;obfs-host=cdn.example.com',
+          },
+        ],
+      })));
+
+      final normalized = jsonDecode(
+        utf8.decode(normalizeSip008Subscription(input)),
+      ) as Map<String, dynamic>;
+      final proxy = (normalized['proxies'] as List).single as Map;
+      expect(proxy['name'], 'Test node');
+      expect(proxy['type'], 'ss');
+      expect(proxy['server'], 'ss.example.com');
+      expect(proxy['port'], 8388);
+      expect(proxy['cipher'], 'chacha20-ietf-poly1305');
+      expect(proxy['plugin'], 'obfs');
+      expect(proxy['plugin-opts'], {
+        'mode': 'tls',
+        'obfs-host': 'cdn.example.com',
+      });
+    });
+
+    test('does not rewrite ordinary YAML or unrelated JSON', () {
+      final yaml = Uint8List.fromList(utf8.encode('proxies: []'));
+      final json = Uint8List.fromList(utf8.encode('{"hello":"world"}'));
+      expect(normalizeSip008Subscription(yaml), yaml);
+      expect(normalizeSip008Subscription(json), json);
+    });
+
+    test('rejects malformed SIP008 server entries instead of dropping them', () {
+      final input = Uint8List.fromList(utf8.encode(jsonEncode({
+        'servers': [{'server': 'ss.example.com'}],
+      })));
+      expect(
+        () => normalizeSip008Subscription(input),
+        throwsA(isA<MessageException>()),
+      );
+    });
+  });
+
   group('Profile.saveFile', () {
     // EditProfileView relies on this throwing rather than silently
     // succeeding, so a caller-level try/catch can surface the failure.
