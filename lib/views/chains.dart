@@ -11,25 +11,11 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The country a proxy belongs to, from the flag emoji its name carries.
-/// Stage 4 replaces this with the full name + offline GeoIP resolver.
-String? chainFlagCountryOf(Map<String, dynamic> proxy) {
-  final name = proxy['name']?.toString() ?? '';
-  final runes = name.runes.toList();
-  for (var i = 0; i + 1 < runes.length; i++) {
-    final first = runes[i];
-    final second = runes[i + 1];
-    if (first >= 0x1F1E6 &&
-        first <= 0x1F1FF &&
-        second >= 0x1F1E6 &&
-        second <= 0x1F1FF) {
-      return String.fromCharCodes([
-        first - 0x1F1E6 + 65,
-        second - 0x1F1E6 + 65,
-      ]);
-    }
-  }
-  return null;
+/// The country a proxy belongs to: the name signal first (flag emoji,
+/// country names), then the bundled offline GeoIP database for
+/// IP-literal servers (stage 4).
+String? chainCountryOf(Map<String, dynamic> proxy, {GeoIpCountryDb? geoIp}) {
+  return countryCodeForProxy(proxy, geoIp: geoIp);
 }
 
 String _poolKindLabel(ChainPoolKind kind) {
@@ -69,11 +55,17 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
   List<ChainDefinition> _chains = const [];
   final Map<String, String> _testResults = {};
   bool _loaded = false;
+  GeoIpCountryDb? _geoDb;
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
+    unawaited(
+      loadGeoIpCountryDb().then((db) {
+        if (mounted) setState(() => _geoDb = db);
+      }),
+    );
   }
 
   Future<void> _load() async {
@@ -154,7 +146,11 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
         throw MessageException('读取来源订阅失败（订阅 ${hop.profileId}），链未生成。');
       }
       pools.add(
-        resolveChainHopPool(config, hop, countryOf: chainFlagCountryOf),
+        resolveChainHopPool(
+          config,
+          hop,
+          countryOf: (proxy) => chainCountryOf(proxy, geoIp: _geoDb),
+        ),
       );
     }
     final result = buildChainConfig(hopPools: pools);
@@ -234,12 +230,24 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
               timeout: ref.read(appSettingProvider).delayTestTimeout,
             ),
           );
+      var label = delay.value == null
+          ? '整链延迟：超时'
+          : '整链延迟：${delay.value} ms';
       if (!mounted) return;
-      setState(() {
-        _testResults[chain.id] = delay.value == null
-            ? '整链延迟：超时'
-            : '整链延迟：${delay.value} ms';
-      });
+      setState(() => _testResults[chain.id] = '$label · 吞吐测速中…');
+      try {
+        final result = await measureDownloadThroughput(
+          url: throughputTestUrl(),
+          proxyPort: ref.read(patchClashConfigProvider).mixedPort,
+        );
+        label = result == null
+            ? '$label · 吞吐：无数据'
+            : '$label · 吞吐：${result.label}';
+      } catch (_) {
+        label = '$label · 吞吐测速失败';
+      }
+      if (!mounted) return;
+      setState(() => _testResults[chain.id] = label);
     } catch (error) {
       if (!mounted) return;
       setState(() => _testResults[chain.id] = '整链测速失败：$error');
@@ -292,6 +300,7 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
                 chain: chain,
                 sourceProfiles: _sourceProfiles(profiles),
                 onChanged: _replaceChain,
+                geoIp: _geoDb,
               ),
             ),
             ListItem(
@@ -329,11 +338,13 @@ class ChainEditorView extends ConsumerStatefulWidget {
     required this.chain,
     required this.sourceProfiles,
     required this.onChanged,
+    this.geoIp,
   });
 
   final ChainDefinition chain;
   final List<Profile> sourceProfiles;
   final ValueChanged<ChainDefinition> onChanged;
+  final GeoIpCountryDb? geoIp;
 
   @override
   ConsumerState<ChainEditorView> createState() => _ChainEditorViewState();
@@ -402,9 +413,20 @@ class _ChainEditorViewState extends ConsumerState<ChainEditorView> {
     if (config == null) return const [];
     final codes = <String>{
       for (final proxy in chainConfigProxies(config))
-        if (chainFlagCountryOf(proxy) case final code?) code,
+        if (chainCountryOf(proxy, geoIp: widget.geoIp) case final code?) code,
     };
     return codes.toList()..sort();
+  }
+
+  Map<String, String> _nodeCountries(int profileId) {
+    final config = _configs[profileId];
+    if (config == null) return const {};
+    return {
+      for (final proxy in chainConfigProxies(config))
+        if (proxy['name'] != null &&
+            chainCountryOf(proxy, geoIp: widget.geoIp) case final code?)
+          proxy['name'].toString(): countryLabel(code),
+    };
   }
 
   Widget _hopEditor(int index, ChainHop hop) {
@@ -479,6 +501,7 @@ class _ChainEditorViewState extends ConsumerState<ChainEditorView> {
             builder: (context) => _NodePickerView(
               nodeNames: _nodeNames(profile.id),
               selected: hop.nodeNames,
+              nodeCountries: _nodeCountries(profile.id),
             ),
             onChanged: (result) {
               if (result is! List) return;
@@ -494,12 +517,13 @@ class _ChainEditorViewState extends ConsumerState<ChainEditorView> {
           ),
         if (hop.kind == ChainPoolKind.country)
           ListItem<String>.options(
-            title: const Text('国家（按节点名国旗识别）'),
+            title: const Text('国家（节点名 + 离线 GeoIP 识别）'),
             options: countries.isEmpty ? const [''] : countries,
             value: countries.contains(hop.countryCode)
                 ? hop.countryCode
                 : (countries.firstOrNull ?? ''),
-            textBuilder: (code) => code.isEmpty ? '未识别到国家' : code,
+            textBuilder: (code) =>
+                code.isEmpty ? '未识别到国家' : countryLabel(code),
             onChanged: (code) {
               _updateHop(
                 index,
@@ -569,10 +593,15 @@ class _ChainEditorViewState extends ConsumerState<ChainEditorView> {
 /// Multi-select page for the manual pool kind. Pops with the picked
 /// node names in list order.
 class _NodePickerView extends StatefulWidget {
-  const _NodePickerView({required this.nodeNames, required this.selected});
+  const _NodePickerView({
+    required this.nodeNames,
+    required this.selected,
+    this.nodeCountries = const {},
+  });
 
   final List<String> nodeNames;
   final List<String> selected;
+  final Map<String, String> nodeCountries;
 
   @override
   State<_NodePickerView> createState() => _NodePickerViewState();
@@ -600,7 +629,11 @@ class _NodePickerViewState extends State<_NodePickerView> {
           for (final name in widget.nodeNames)
             ListItem(
               title: Text(name),
-              trailing: Text(_picked.contains(name) ? '已选' : ''),
+              trailing: Text(
+                _picked.contains(name)
+                    ? '已选'
+                    : (widget.nodeCountries[name] ?? ''),
+              ),
               onTap: () {
                 setState(() {
                   if (!_picked.add(name)) {

@@ -132,6 +132,12 @@ class ProxyCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final measure = globalState.measure;
     final isLoose = type == ProxyCardType.loose;
+    // Stage 4: the node's country, resolved from its name signal
+    // offline (see lib/common/country.dart).
+    final countryCode = countryCodeFromName(proxy.name);
+    final countrySuffix = countryCode == null
+        ? ''
+        : ' · ${countryLabel(countryCode)}';
     final delayText = _DelayText(
       proxy: proxy,
       testUrl: testUrl,
@@ -150,7 +156,11 @@ class ProxyCard extends ConsumerWidget {
             children: [
               SizedBox(
                 height: measure.textHeight(AppTextStyle.footnote),
-                child: _ProxyDesc(proxy: proxy, style: typeStyle),
+                child: _ProxyDesc(
+                  proxy: proxy,
+                  style: typeStyle,
+                  countrySuffix: countrySuffix,
+                ),
               ),
               const SizedBox(height: 6),
               delayText,
@@ -165,7 +175,11 @@ class ProxyCard extends ConsumerWidget {
                 Flexible(
                   flex: 1,
                   child: TooltipText(
-                    text: Text(proxy.type, maxLines: 1, style: typeStyle),
+                    text: Text(
+                      '${proxy.type}$countrySuffix',
+                      maxLines: 1,
+                      style: typeStyle,
+                    ),
                   ),
                 ),
                 delayText,
@@ -231,10 +245,15 @@ class ProxyCard extends ConsumerWidget {
 }
 
 class _ProxyDesc extends ConsumerWidget {
-  const _ProxyDesc({required this.proxy, required this.style});
+  const _ProxyDesc({
+    required this.proxy,
+    required this.style,
+    this.countrySuffix = '',
+  });
 
   final Proxy proxy;
   final TextStyle style;
+  final String countrySuffix;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -247,7 +266,9 @@ class _ProxyDesc extends ConsumerWidget {
           )
         : proxy.name;
     return EmojiText(
-      nodeName == proxy.name ? proxy.type : '${proxy.type}($nodeName)',
+      nodeName == proxy.name
+          ? '${proxy.type}$countrySuffix'
+          : '${proxy.type}($nodeName)$countrySuffix',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: style,
