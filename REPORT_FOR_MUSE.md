@@ -166,14 +166,60 @@ A chain is materialized as a **generated standalone file profile** instead of be
 - The management pages use tap-to-toggle list rows for switches (matching this app's settings patterns) rather than switch widgets.
 - No device-level validation of icons or wallpapers has been performed.
 
+## Round 4 — Acceptance fixes and rebrand （星涟 / StarRipple)
+
+The user's first real-device acceptance (2026-12-07) passed the main functions but reported: a set wallpaper was invisible (it flashed once on the profiles page, then vanished), the app name and icon were not to their liking, and the UI was all-white and barely distinguishable from stock FlClash. This round fixes those five points. The app is now **星涟 (StarRipple)**; the applicationId is unchanged (`com.linkchain.app`), so the new APK overlay-installs over the stage-5 build with data intact.
+
+### 1. Wallpaper invisible — root cause and fix
+
+- **Root cause.** The stage-5 background layer itself worked: the home shell mounted `WallpaperBackground` behind its pages and turned its own surface transparent while a wallpaper was active. But every page then painted its **own opaque scaffold background** over it — the app `Scaffold` (lib/ui) hands its background to prism's `_ScaffoldFrame`, which fills the whole page with `scaffoldBackgroundColor` (or an explicit color, as the dashboard passes). The wallpaper only showed for the frames before a page's own frame painted — exactly the "flash, then gone" the user saw, worst on pages like profiles whose content is mostly bare surface.
+- **Fix** (commit `083880c102232`). A new inherited scope, `WallpaperPageScope` (lib/ui/scaffold/scaffold.dart), carries "a wallpaper is active" down to every page's `Scaffold`. `ThemeManager` provides it above the navigator (tab pages and pushed pages alike) and rebuilds it from `WallpaperController` notifications. A page-form `Scaffold` with no explicit background then paints the page surface at 55% opacity (`wallpaperPageBackgroundAlpha`), bar included, so the wallpaper reads as the background on the dashboard, profiles, proxies, tools and every pushed page; the existing user-adjustable dim overlay still applies on the wallpaper itself for readability. The dashboard, which names its own page color, applies the same translucent color explicitly. Sheets and dialogs keep their opaque surface (the scope is only read by the page form), and with no wallpaper active every page is byte-identical to before.
+- **Tests** (commits `6e18fbc77c12`, `0a5d2a92b18d`, `5194c70a1ad`): `test/widgets/wallpaper_background_test.dart` asserts a page scaffold paints the translucent wallpaper surface while the scope is active, keeps its default (null) background without one, and that `WallpaperBackground` renders the active entry's media. (Two authoring lessons from the red runs: `WallpaperEntry.isVideo` is a required parameter, and real file IO inside a `testWidgets` body deadlocks in the fake-async zone — the temp image is created inside `tester.runAsync`.)
+
+### 2. Rename to 星涟 (commit `56114942409b`)
+
+- Android `app_name` → 星涟， `service_channel_name` → 星涟服务 (drives the launcher label and the VPN/notification surfaces).
+- Dart gains `appDisplayName = '星涟'` (lib/common/constant.dart) for display surfaces: the app window title, the about page (which also shows the Cyrene artwork as its logo and a "StarRipple" caption), and the pinned-shortcut label. The existing `appName` constant deliberately stays `'FlClash'`: it also feeds plumbing such as the subscription-download User-Agent, which servers match on, so renaming it could change what subscription servers return. Package id, repo name and code identifiers are untouched.
+
+### 3. Cyrene launcher icon (commits `530c64717955`, `ee1ec68a2769`)
+
+- New `IconCyrene` activity-alias from the supplied portrait: legacy PNGs in five densities (full-bleed), and an adaptive icon whose foreground keeps the artwork at ~85% scale centered on the canvas (the face sits near the artwork's center, well inside the adaptive safe zone) over a soft lavender background (`#DCCBF5`, sampled from the artwork). `IconCyrene` is the manifest's default-enabled alias and `IconDefault` now starts disabled, so an overlay install switches the desktop icon to Cyrene immediately. The seven stage-5 presets remain switchable in 工具 → 设置 → 应用图标， where Cyrene now lists first with an artwork thumbnail instead of a glyph swatch.
+- **Upgrade trap, handled.** Android persists explicit alias enabled-states across upgrades: a user who had picked an icon in stage 5 has explicit states for all seven old aliases, and the newly added `IconCyrene` (default-enabled) could have ended up enabled alongside their pick — two launcher icons. A one-time migration in `AndroidManager` (flag `linkchain.launcherIconMigrated.v2`) re-applies the stored preset when one exists (disabling every other alias, Cyrene included) or applies Cyrene when none does, and records the choice as the current preset. Users who never touched the switcher simply get the new manifest default.
+
+### 4. Built-in Cyrene wallpaper (commit `ee1ec68a2769`)
+
+- The official artwork ships as `assets/images/cyrene_wallpaper.jpg`. The wallpaper management page leads with a prominent 内置壁纸 · 昔涟 entry (artwork thumbnail, "点按设为壁纸"); one tap copies the asset into the private wallpaper library under the stable id `builtin-cyrene` and activates it through the pure `activateWallpaperEntry` helper (lib/models/wallpaper.dart; unit-tested for add/activate and duplicate-free re-apply). It is **not** enabled by default — nothing changes until the user taps. Once set it behaves like any library entry (full-screen view, rotation, deletion).
+
+### 5. Visual differentiation (commits `0b598a832552`, `e8cf35e39518`)
+
+- **Default theme seed**: `defaultPrimaryColor` changes from the stock iOS blue `0xFF007AFF` to a pink-purple matched to the artwork, `0xFFB388D9`. Seeded Material schemes tint their surfaces from the seed, so pages, cards and grouped surfaces pick up the hue in light and dark modes instead of the blue-white FlClash look. Two constraints shaped the change: `defaultPrimaryColors` keeps its original order (the website-palette test pins the first seven seeds) with the brand color appended as a selectable swatch; and existing installs had the old blue **stored** as their primary color (it was the default in `defaultThemeProps`), so a one-time Android migration (flag `linkchain.themeColorMigrated.v2`) rewrites exactly `0xFF007AFF` to the new default — a deliberate pick of any other color is untouched, and fresh installs get the new default from the constant directly.
+- **Brand strip**: the dashboard top now shows the Cyrene artwork + 星涟 / StarRipple on the scrolling layouts (phone, tablet, two-column desktop). The wide desktop grid is height-fitted to the window under exact geometry tests; it deliberately keeps its original rows (it still gets the name, icon and reskin).
+
+### Verification
+
+- Run `47767138992` (commit `083880c102232`) **success** — wallpaper scope fix.
+- Runs `47770825753` / `47772848228` failed on the new widget test (compile error, then the fake-async IO deadlock described above; the second also hit the known clash-providers flake). Fixed in `0a5d2a92b18d` / `5194c70a1ad`; run `47776165829` **success**.
+- Run `47779328063` (rename) failed the about-view tests because they render the about page, whose new logo asset had not landed yet; the icon-resources commit `530c64717955` brought the assets, and run `47781800055` is **success**. (That run also had a single one-off failure in `read_apart_test.dart`, unrelated to these changes; it passed in the runs before and after.)
+- Run `47784986488` (commit `ee1ec68a2769`) **success** — icon wiring, migrations, built-in wallpaper.
+- Run `47788822451` (first reskin commit `0b598a832552`) failed 13 tests: the wide-desktop geometry/table tests (brand strip in the fitted grid), the theme default-color test, and the website-palette test — all addressed in `e8cf35e39518` as described above.
+- Run `47792211636` (commit `e8cf35e39518`): attempt 1 failed **only** the known code_forge caret-scroll flake; attempt 2 (re-run of the same commit) **success** — Flutter tests, Go core tests, ARM64 build, artifact upload all green. Artifact: `LinkChain-arm64-debug` (135,200,115 bytes, expires 2026-12-21).
+
+### Not yet implemented / verified
+
+- No device-level validation of this round (per the standing arrangement the user re-runs acceptance on the final APK): wallpaper visibility on real pages, the icon actually switching on the user's launcher after overlay install, and both one-time migrations firing on their stored state are CI-verified only in logic, not observed on a device.
+- Sheets and dialogs still paint opaque surfaces over the wallpaper (by design — they are transient layers); the wallpaper shows on the pages beneath and around them.
+- The brand strip does not appear in the wide (≥4-column) desktop dashboard layout, whose grid is height-fitted; phone, tablet and two-column windows have it.
+- The theme migration runs on Android (the acceptance platform). An existing desktop install keeps the old blue until the user picks the brand swatch in the theme page; fresh installs everywhere default to the brand color.
+- If the user had deliberately picked exactly the old stock blue as a custom color, the one-time theme migration rewrites it to the brand color once; they can re-pick blue from the swatches afterwards (it remains in the list) and it will stick.
+
 ## CI
 
 - `.github/workflows/linkchain-ci.yml` runs Flutter tests, Go core tests, builds the Android ARM64 Debug APK, and uploads the APK as artifact `LinkChain-arm64-debug` (14-day retention). It runs on pushes to `linkchain/stage0-bootstrap` that touch source, test, or workflow paths, and on manual dispatch. Concurrency is set to cancel in-progress runs, so intermediate runs cancelled by a subsequent push are expected and are not failures.
-- Latest full green run: `47739993586` at commit `d538ff7ff2d4` (see Stage 5 verification above). Artifact: `LinkChain-arm64-debug` (134,151,557 bytes, expires 2026-12-21).
+- Latest full green run: `47792211636` at commit `e8cf35e39518` (see Round 4 verification above). Artifact: `LinkChain-arm64-debug` (135,200,115 bytes, expires 2026-12-21).
 - Two upstream tests are intermittently flaky and unrelated to the LinkChain changes: the code_forge caret scroll widget test, and the clash provider download-race tests in `test/providers/clash_providers_action_test.dart` (a cache file deletion races the very download under test). Each has both passed and failed on identical trees; single occurrences are re-run rather than treated as regressions.
 - No device VPN validation has been performed at any stage so far; CI success is build/test evidence only.
 - Detailed handover instructions, architecture constraints, requirements, evidence, and next actions are in `HANDOVER_TO_MUSE.md`.
 
 ## Next work
 
-1. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far). Stages 0–5 are complete.
+1. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far). Stages 0–5 are complete, and the round-4 acceptance fixes are built and CI-green; the user re-runs acceptance on the round-4 APK, including the wallpaper, the Cyrene icon after overlay install, and the rebrand.
