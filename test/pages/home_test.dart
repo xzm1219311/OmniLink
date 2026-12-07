@@ -108,10 +108,10 @@ void main() {
     final fill = tester.widget<ColoredBox>(
       find.descendant(of: home, matching: find.byType(ColoredBox)).first,
     );
-    expect(
-      fill.color,
-      SurfaceLevel.page.colorOf(tester.element(home).colorScheme),
-    );
+    // LinkChain round 5: the pre-shell frame is the startup splash; its
+    // base layer is the Furina splash background color that also backs
+    // the native launch theme, not the theme's page surface.
+    expect(fill.color, const Color(0xFFDCEFF8));
   });
 
   testWidgets(
