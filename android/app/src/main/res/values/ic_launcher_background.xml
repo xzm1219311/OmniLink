@@ -8,4 +8,6 @@
     <color name="ic_launcher_bg_sunset">#EA580C</color>
     <color name="ic_launcher_bg_graphite">#1F2937</color>
     <color name="ic_launcher_bg_rose">#E11D48</color>
+    <!-- Round 4: Cyrene artwork icon background (soft lavender). -->
+    <color name="ic_launcher_bg_cyrene">#DCCBF5</color>
 </resources>

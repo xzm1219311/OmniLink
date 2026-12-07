@@ -73,11 +73,28 @@
         </activity>
 
         <!-- LinkChain stage 5: switchable launcher icons. Exactly one
-             alias is enabled at a time (see AppPlugin.setLauncherIcon);
-             IconDefault carries the stock icon and starts enabled. -->
+             alias is enabled at a time (see AppPlugin.setLauncherIcon).
+             Round 4: IconCyrene (the Cyrene artwork) starts enabled;
+             IconDefault carries the stock icon. -->
+        <activity-alias
+            android:name=".IconCyrene"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_cyrene"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_cyrene"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <activity-alias
             android:name=".IconDefault"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
