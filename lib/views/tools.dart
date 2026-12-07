@@ -17,7 +17,9 @@ import 'chains.dart';
 import 'config/advanced.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
+import 'launcher_icon.dart';
 import 'theme.dart';
+import 'wallpaper.dart';
 
 class ToolsView extends ConsumerStatefulWidget {
   const ToolsView({super.key});
@@ -70,6 +72,8 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         if (system.isDesktop) const _HotkeyItem(),
         if (system.isAndroid) const _AccessItem(),
         const _ChainsItem(),
+        if (system.isAndroid) const _LauncherIconItem(),
+        const _WallpaperItem(),
         const _BackupItem(),
         const _AdvancedConfigItem(),
         const _GeneralItem(),
@@ -274,6 +278,32 @@ class _ChainsItem extends StatelessWidget {
       leading: const GlyphIcon(AppGlyphs.link),
       title: const Text('链式代理'),
       widget: const ChainsView(),
+    );
+  }
+}
+
+class _LauncherIconItem extends StatelessWidget {
+  const _LauncherIconItem();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.appsList),
+      title: const Text('应用图标'),
+      widget: const LauncherIconView(),
+    );
+  }
+}
+
+class _WallpaperItem extends StatelessWidget {
+  const _WallpaperItem();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.paintbrush),
+      title: const Text('壁纸'),
+      widget: const WallpaperView(),
     );
   }
 }

@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#F7F9FB</color>
+    <!-- LinkChain stage 5 preset icon backgrounds. -->
+    <color name="ic_launcher_bg_blue">#1D4ED8</color>
+    <color name="ic_launcher_bg_emerald">#059669</color>
+    <color name="ic_launcher_bg_violet">#7C3AED</color>
+    <color name="ic_launcher_bg_sunset">#EA580C</color>
+    <color name="ic_launcher_bg_graphite">#1F2937</color>
+    <color name="ic_launcher_bg_rose">#E11D48</color>
 </resources>

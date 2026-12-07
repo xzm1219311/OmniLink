@@ -7,6 +7,7 @@ import android.app.DownloadManager
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -14,6 +15,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.VpnService
@@ -208,6 +210,38 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             "moveTaskToBack" -> {
                 activity?.moveTaskToBack(true)
                 result.success(true)
+            }
+
+            // LinkChain stage 5: enable exactly one launcher-icon alias.
+            "setLauncherIcon" -> {
+                val aliases = call.argument<List<String>>("aliases")
+                val active = call.argument<String>("active")
+                if (aliases == null || active == null || active !in aliases) {
+                    result.error(
+                        "INVALID_ARGUMENT",
+                        "setLauncherIcon needs the alias list and the active alias",
+                        null,
+                    )
+                } else {
+                    result.success(setLauncherIcon(aliases, active))
+                }
+            }
+
+            // LinkChain stage 5: pin a launcher shortcut with a custom
+            // image. Android cannot swap the app icon itself for a user
+            // image; a pinned shortcut is the supported equivalent.
+            "pinCustomShortcut" -> {
+                val label = call.argument<String>("label")
+                val iconPath = call.argument<String>("iconPath")
+                if (label == null || iconPath == null) {
+                    result.error(
+                        "INVALID_ARGUMENT",
+                        "pinCustomShortcut needs a label and an icon path",
+                        null,
+                    )
+                } else {
+                    result.success(pinCustomShortcut(label, iconPath))
+                }
             }
 
             "updateExcludeFromRecents" -> {
@@ -583,6 +617,48 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             }
         }
         ShortcutManagerCompat.setDynamicShortcuts(GlobalState.application, shortcuts)
+    }
+
+    // LinkChain stage 5: the manifest declares one activity-alias per
+    // preset icon; enabling the chosen one and disabling the rest swaps
+    // the launcher icon without touching MainActivity itself.
+    private fun setLauncherIcon(aliases: List<String>, active: String): Boolean {
+        val app = GlobalState.application
+        val packageManager = app.packageManager
+        return try {
+            for (alias in aliases) {
+                val state = if (alias == active) {
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                } else {
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+                packageManager.setComponentEnabledSetting(
+                    ComponentName(app.packageName, "${app.packageName}.$alias"),
+                    state,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+            true
+        } catch (error: Exception) {
+            GlobalState.log("setLauncherIcon failed: $error")
+            false
+        }
+    }
+
+    private fun pinCustomShortcut(label: String, iconPath: String): Boolean {
+        val app = GlobalState.application
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(app)) {
+            return false
+        }
+        val bitmap = BitmapFactory.decodeFile(iconPath) ?: return false
+        val launchIntent = app.packageManager.getLaunchIntentForPackage(app.packageName)
+            ?: return false
+        val shortcut = ShortcutInfoCompat.Builder(app, "linkchain-custom-icon")
+            .setShortLabel(label)
+            .setIcon(IconCompat.createWithBitmap(bitmap))
+            .setIntent(launchIntent)
+            .build()
+        return ShortcutManagerCompat.requestPinShortcut(app, shortcut, null)
     }
 
     // Plain circles, not adaptive icons: an adaptive shortcut icon takes the

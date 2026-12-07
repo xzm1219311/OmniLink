@@ -4,6 +4,7 @@ import 'package:fl_clash/manager/app_manager.dart';
 import 'package:fl_clash/models/common.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/wallpaper.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -69,13 +70,22 @@ class _HomeShell extends ConsumerWidget {
     final floating = ref.watch(
       appSettingProvider.select((state) => state.floatingNavigationBar),
     );
-    return Surface(
-      color: SurfaceLevel.page.colorOf(context.colorScheme),
-      child: Column(
+    // LinkChain stage 5: with a wallpaper active the shell surface
+    // turns transparent and the wallpaper layer shows behind the pages.
+    return ListenableBuilder(
+      listenable: WallpaperController.instance,
+      builder: (context, _) {
+        final wallpaperActive = WallpaperController.instance.isActive;
+        return Surface(
+          color: wallpaperActive
+              ? const Color(0x00000000)
+              : SurfaceLevel.page.colorOf(context.colorScheme),
+          child: Column(
         children: [
           Expanded(
             child: Stack(
               children: [
+                const Positioned.fill(child: WallpaperBackground()),
                 Positioned.fill(
                   child: FocusTraversalGroup(
                     policy: PageTraversalPolicy(),
@@ -137,7 +147,9 @@ class _HomeShell extends ConsumerWidget {
             ),
           ),
         ],
-      ),
+          ),
+        );
+      },
     );
   }
 }

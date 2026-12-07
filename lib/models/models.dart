@@ -15,4 +15,5 @@ export 'references.dart';
 export 'rule_table.dart';
 export 'state.dart';
 export 'throughput.dart';
+export 'wallpaper.dart';
 export 'tracker_speed_sampler.dart';
