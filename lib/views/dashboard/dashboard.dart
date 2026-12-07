@@ -129,6 +129,42 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 /// Four columns fill the window, the tables taking what the rows above them
 /// leave. A window too short for the tables, and every two column one, gets
 /// the summary cards instead, so no list scrolls inside a page that scrolls.
+/// The dashboard's brand strip (round 4): the app artwork and name at
+/// the top of the home page, so the app identifies itself at a glance
+/// instead of opening on anonymous cards.
+class _BrandHeader extends StatelessWidget {
+  const _BrandHeader();
+
+  /// Laid-out height, for the wide desktop layout's height math.
+  static const double height = 40;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        ClipRSuperellipse(
+          borderRadius: AppRadius.md,
+          child: Image.asset(
+            'assets/images/cyrene_icon.png',
+            width: height,
+            height: height,
+            fit: BoxFit.cover,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(appDisplayName, style: DashboardText.rowTitle(context)),
+            Text('StarRipple', style: DashboardText.label(context)),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _DesktopDashboard extends StatelessWidget {
   const _DesktopDashboard({
     required this.platform,
@@ -199,6 +235,7 @@ class _DesktopDashboard extends StatelessWidget {
             child: Column(
               spacing: gap,
               children: [
+                const _BrandHeader(),
                 sized(
                   topHeight,
                   const RepaintBoundary(child: CurrentOutboundCard()),
@@ -258,10 +295,11 @@ class _DesktopDashboard extends StatelessWidget {
         ];
         final rowsHeight =
             padding.vertical +
+            _BrandHeader.height +
             topHeight +
             controlHeight +
             middleHeight +
-            gap * 3;
+            gap * 4;
         final tablesFit = constraints.maxHeight >= rowsHeight + tablesHeight;
         final fills = constraints.maxHeight >= rowsHeight + summaryHeight;
         return SingleChildScrollView(
@@ -273,6 +311,7 @@ class _DesktopDashboard extends StatelessWidget {
               child: Column(
                 spacing: gap,
                 children: [
+                  const _BrandHeader(),
                   ...rows,
                   if (tablesFit)
                     Expanded(
@@ -364,6 +403,7 @@ class _MobileDashboard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: gap,
                   children: [
+                    const _BrandHeader(),
                     for (final widget in widgets)
                       _OnScreen(
                         child: RepaintBoundary(

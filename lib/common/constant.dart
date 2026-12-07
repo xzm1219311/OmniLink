@@ -189,7 +189,11 @@ const proxiesListStoreKey = PageStorageKey<String>('proxies_list');
 const toolsStoreKey = PageStorageKey<String>('tools');
 const profilesStoreKey = PageStorageKey<String>('profiles');
 
-const defaultPrimaryColor = 0xFF007AFF;
+// Round 4: the default seed is a pink-purple matched to the Cyrene
+// artwork, replacing the stock iOS blue the FlClash look came from.
+// Seeded schemes tint their surfaces from the seed, so pages and
+// cards pick up the hue in light and dark modes alike.
+const defaultPrimaryColor = 0xFFB388D9;
 
 const maxLogsLength = 5000;
 const maxRequestsLength = 2000;
