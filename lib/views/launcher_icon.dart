@@ -92,18 +92,10 @@ class _LauncherIconViewState extends State<LauncherIconView> {
           for (final preset in launcherIconPresets)
             ListItem(
               title: Text(preset.label),
-              leading: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: Color(preset.colorValue),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const GlyphIcon(
-                  AppGlyphs.link,
-                  size: 20,
-                  color: Color(0xFFFFFFFF),
-                ),
+              leading: GlyphIcon(
+                AppGlyphs.link,
+                size: 28,
+                color: Color(preset.colorValue),
               ),
               trailing: Text(preset.id == _currentId ? '使用中' : ''),
               onTap: () => _applyPreset(preset),

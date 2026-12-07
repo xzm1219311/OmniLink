@@ -238,7 +238,7 @@ class _WallpaperFullViewState extends State<WallpaperFullView> {
   @override
   Widget build(BuildContext context) {
     if (_entries.isEmpty) {
-      return const Scaffold(title: '壁纸', body: SizedBox.shrink());
+      return Scaffold(title: '壁纸', body: const SizedBox.shrink());
     }
     return Stack(
       fit: StackFit.expand,
@@ -313,8 +313,8 @@ class _WallpaperViewState extends State<WallpaperView> {
     try {
       String? sourcePath;
       if (video) {
-        final picked = await FilePicker.pickFiles(type: FileType.video);
-        sourcePath = picked?.files.single.path;
+        final files = await FilePicker.pickFiles(type: FileType.video);
+        sourcePath = files.isEmpty ? null : files.first.path;
       } else {
         final picked = await ImagePicker().pickImage(
           source: ImageSource.gallery,
