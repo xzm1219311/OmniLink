@@ -122,16 +122,58 @@ A chain is materialized as a **generated standalone file profile** instead of be
 - The chain page's 测速 measures end-to-end delay; real download throughput arrives in stage 4.
 - No device-level validation of chain traffic has been performed.
 
+## Stage 4 — Country display and throughput
+
+### LinkChain changes made
+
+- Offline country resolution (`lib/common/country.dart`, commit `6f31087c717f`): three signals, all offline — the flag emoji in a node name, English/Chinese country-name fragments and standalone ISO tokens in the name, and a bundled GeoIP database for IP-literal servers. The database (`assets/data/linkchain_geoip.bin`, 3,330,189 bytes, 331,476 ranges) is generated from the same MetaCubeX geoip.metadb the app already ships, re-encoded into a compact binary-search format (magic `LCIP`, sorted non-overlapping IPv4 ranges with ISO alpha-2 codes); it loads from the asset bundle, never from the network.
+- Country display: proxy cards append `· <flag> <Chinese country name>` to the node type line (both card layouts), resolved from the node name; the chain editor's node picker and country pools use the full resolver (name first, then GeoIP for IP-literal nodes).
+- Real download throughput (`lib/models/throughput.dart`, same commit): `measureDownloadThroughput` downloads a test payload (Cloudflare speed endpoint, 10 MB) through the running core's mixed port, so the bytes travel the actual egress path; `summarizeThroughput` turns cumulative samples into a sustained rate (MB/s and Mbps), excluding the connection-setup baseline. The chain page's 整链测速 now reports end-to-end delay **and** whole-chain throughput (`整链延迟：X ms · 吞吐：Y MB/s`).
+- Tests: unit tests for name resolution (flag, EN/CN names, Indonesia-vs-India precedence, ISO tokens), the LCIP parser and binary-search lookups (edges, misses, truncated data), the name-vs-GeoIP precedence in `countryCodeForProxy`, throughput summarization (baseline exclusion, degenerate inputs) and the injected-stream measurement path.
+
+### Verification
+
+- Run `47730861078` (commit `6f31087c717f`) failed only the dead-file lint: `throughput.dart` was not yet referenced — the wiring landed in the next commit.
+- Run `47732314811` (commit `5f712eaac5c4`) failed on a compile error in the chain editor's country map (a `case` pattern combined with `&&`); fixed in commit `61cbfeac0b8c` by a plain loop plus naming the `ThroughputResult` type at the call site.
+- Run `47734107824` (commit `61cbfeac0b8c`) **success** — Flutter tests, Go core tests, ARM64 build, artifact upload all green.
+
+### Not yet implemented / verified
+
+- Proxy cards resolve country from the node **name** only: the runtime proxy objects do not carry server addresses, so GeoIP applies where definitions are available (chain pools and the node picker), not on the cards. IP-literal nodes with uninformative names show no country on the card.
+- Throughput measures the live egress path through the mixed port; it is exposed on the chain page (where the chain is the egress once enabled). There is no per-node throughput button, because a single node's throughput cannot be measured without routing traffic through it.
+- The GeoIP snapshot is static (built 2026-12-07 from MetaCubeX data); it updates only when the bundled asset is regenerated.
+- No device-level validation of country labels or throughput numbers has been performed.
+
+## Stage 5 — Launcher icon and wallpaper
+
+### LinkChain changes made
+
+- Preset launcher icons (commit `537426e1ab84`): the manifest's `MAIN`/`LAUNCHER` intent filter moved from `MainActivity` to seven `activity-alias` entries — `IconDefault` (stock artwork, enabled) plus six generated chain-link colorways (blue, emerald, violet, sunset, graphite, rose), each with legacy mipmap PNGs in five densities and an adaptive icon (background color + foreground PNG). `AppPlugin` gained a `setLauncherIcon` channel method that enables exactly one alias and disables the rest via `PackageManager.setComponentEnabledSetting` (`DONT_KILL_APP`). The settings page （工具 → 设置 → 应用图标） lists the presets with color swatches and tracks the active one.
+- Custom image, stated honestly: Android does not let an app replace its own launcher icon with a user image. The icon page says so in plain text and offers the supported equivalent — pick an image, it is copied into app-private storage, and `pinCustomShortcut` asks the launcher to pin a shortcut with that image (`ShortcutManagerCompat.requestPinShortcut`, bitmap icon, the app's launch intent). The original icon remains, which the page also states.
+- Wallpaper system (same commit): `lib/models/wallpaper.dart` holds the library/settings model (entries, enable flag, rotation policy — manual / every app start / hourly / daily — sequential or shuffle order, dim-overlay opacity, cover/contain fit) persisted as JSON in SharedPreferences, with a pure `resolveWallpaperIndex` decision function. Files are copied into `<app home>/linkchain/wallpapers/` in private storage. `lib/views/wallpaper.dart` provides the background layer (mounted behind the home shell's pages; the shell surface turns transparent while a wallpaper is active), the management page （工具 → 设置 → 壁纸）, and `WallpaperFullView`, an unobstructed full-screen viewer (swipe between entries, tap toggles the controls). Video wallpapers use `video_player` (added to pubspec): muted, looping, and paused whenever the app leaves the foreground via a lifecycle observer.
+- Tests: model tests for the JSON round-trip and every rotation rule (manual stays, onStart advances once, hourly/daily thresholds, wrap-around, shuffle never repeats the current entry, unknown active id fallback).
+
+### Verification
+
+- Run `47736703233` (commit `537426e1ab84`) failed on three compile/lint issues (a `const` GlyphIcon with parameters, `BoxDecoration` borderRadius banned by the superellipse lint, and the file_picker 13 API change); fixed in commits `a5fdcbd6c617` (glyph swatch, non-const Scaffold, picker API) and `d538ff7ff2d4` (icons import, const removal in the viewer).
+- Run `47739993586` (commit `d538ff7ff2d4`) **success** — Flutter tests, Go core tests, ARM64 build, artifact upload all green. Artifact: `LinkChain-arm64-debug` (134,151,557 bytes, expires 2026-12-21).
+
+### Not yet implemented / verified
+
+- Icon switching and pinned shortcuts depend on the device launcher honoring them; some launchers refresh slowly or refuse pinned shortcuts. Not validated on a device.
+- The wallpaper shows behind pages that use the shell's page surface; pages or dialogs that paint their own opaque background cover it. The full-screen viewer is always unobstructed.
+- Video pause is tied to the app lifecycle (backgrounded = paused); a video keeps playing while a pushed in-app page covers the background.
+- The management pages use tap-to-toggle list rows for switches (matching this app's settings patterns) rather than switch widgets.
+- No device-level validation of icons or wallpapers has been performed.
+
 ## CI
 
 - `.github/workflows/linkchain-ci.yml` runs Flutter tests, Go core tests, builds the Android ARM64 Debug APK, and uploads the APK as artifact `LinkChain-arm64-debug` (14-day retention). It runs on pushes to `linkchain/stage0-bootstrap` that touch source, test, or workflow paths, and on manual dispatch. Concurrency is set to cancel in-progress runs, so intermediate runs cancelled by a subsequent push are expected and are not failures.
-- Latest full green run: `47728115890` at commit `ab0e73d87c4e` (see Stage 3 verification above).
+- Latest full green run: `47739993586` at commit `d538ff7ff2d4` (see Stage 5 verification above). Artifact: `LinkChain-arm64-debug` (134,151,557 bytes, expires 2026-12-21).
 - Two upstream tests are intermittently flaky and unrelated to the LinkChain changes: the code_forge caret scroll widget test, and the clash provider download-race tests in `test/providers/clash_providers_action_test.dart` (a cache file deletion races the very download under test). Each has both passed and failed on identical trees; single occurrences are re-run rather than treated as regressions.
 - No device VPN validation has been performed at any stage so far; CI success is build/test evidence only.
 - Detailed handover instructions, architecture constraints, requirements, evidence, and next actions are in `HANDOVER_TO_MUSE.md`.
 
 ## Next work
 
-1. Stage 4: GeoIP country display and real throughput in speed tests.
-2. Stage 5: changeable app icon and wallpaper (including video wallpaper).
-3. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far).
+1. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far). Stages 0–5 are complete.
