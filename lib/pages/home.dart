@@ -22,7 +22,7 @@ class HomePage extends ConsumerWidget {
     // The window is revealed on this frame; under the Windows sidebar
     // material an unpainted body shows black until the next frame lands.
     if (!hasViewSize) {
-      return ColoredBox(color: SurfaceLevel.page.colorOf(context.colorScheme));
+      return const _StartupSplash();
     }
     return HomeBackScopeContainer(
       child: AppSidebarContainer(
@@ -49,6 +49,28 @@ class HomePage extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// LinkChain round 5: the first-frame startup page, shown only until
+/// the shell's first real frame lands. The native splash hands over
+/// to this, so the launch shows the built-in Furina artwork instead of
+/// flashing the stock page color. Once the shell is up, the user's own
+/// wallpaper (when one is set) takes over as the background through
+/// the existing wallpaper layer — this page covers only the pre-shell
+/// frames and changes no initialization timing or logic.
+class _StartupSplash extends StatelessWidget {
+  const _StartupSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xFFDCEFF8)),
+        Image.asset(builtinFurinaWallpaperAsset, fit: BoxFit.cover),
+      ],
     );
   }
 }
