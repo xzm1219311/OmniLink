@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="shortcut_background">#6666FB</color>
+    <!-- LinkChain round 5: launch splash background, a light blue-white
+         matched to the Furina splash artwork. -->
+    <color name="splash_background">#DCEFF8</color>
 </resources>

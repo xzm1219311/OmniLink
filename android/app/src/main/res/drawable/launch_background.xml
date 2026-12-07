@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LinkChain round 5: launch window background for the pre-splash
+     path (Android < 12, where no windowSplashScreen* attributes
+     exist). The Furina artwork fills the window until Flutter draws
+     its first frame. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background" />
+    <item>
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/launch_furina" />
+    </item>
+</layer-list>
