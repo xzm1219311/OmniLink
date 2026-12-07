@@ -236,7 +236,7 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
       if (!mounted) return;
       setState(() => _testResults[chain.id] = '$label · 吞吐测速中…');
       try {
-        final result = await measureDownloadThroughput(
+        final ThroughputResult? result = await measureDownloadThroughput(
           url: throughputTestUrl(),
           proxyPort: ref.read(patchClashConfigProvider).mixedPort,
         );
@@ -421,12 +421,15 @@ class _ChainEditorViewState extends ConsumerState<ChainEditorView> {
   Map<String, String> _nodeCountries(int profileId) {
     final config = _configs[profileId];
     if (config == null) return const {};
-    return {
-      for (final proxy in chainConfigProxies(config))
-        if (proxy['name'] != null &&
-            chainCountryOf(proxy, geoIp: widget.geoIp) case final code?)
-          proxy['name'].toString(): countryLabel(code),
-    };
+    final result = <String, String>{};
+    for (final proxy in chainConfigProxies(config)) {
+      final name = proxy['name']?.toString();
+      final code = chainCountryOf(proxy, geoIp: widget.geoIp);
+      if (name != null && code != null) {
+        result[name] = countryLabel(code);
+      }
+    }
+    return result;
   }
 
   Widget _hopEditor(int index, ChainHop hop) {
