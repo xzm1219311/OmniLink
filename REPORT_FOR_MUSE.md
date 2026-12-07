@@ -95,17 +95,43 @@ The literal wrapper-group rewrite (wrapping every user-facing group in a generat
 - Reconciliation runs on the subscription-update path; editing a profile's file directly in the profile editor does not reconcile its selections.
 - No device-level validation of selection behavior has been performed.
 
+## Stage 3 — Chain proxy (dialer-proxy)
+
+### Design decision
+
+A chain is materialized as a **generated standalone file profile** instead of being injected into the user's subscription profile. Enabling a chain builds a self-contained config (hop node clones with `dialer-proxy` wiring, per-hop select wrappers, one `CHAIN-OUT` select group, a single `MATCH,CHAIN-OUT` rule), stores it as a file profile named `链式 · <name>`, and switches the current profile to it. The user's own subscriptions are never rewritten; disabling a chain is just switching back to the original profile. Selections made on the generated profile (manual pins per hop) are reconciled across regenerations with the stage-2 endpoint-identity machinery. Chain definitions persist as JSON in SharedPreferences (`linkchain.chains.v1`), independent of any profile.
+
+### LinkChain changes made
+
+- Pure chain model (`lib/models/chain.dart`, commit `5f626ef0b977`): `ChainDefinition`/`ChainHop` with four pool kinds (whole source profile, one group of it, hand-picked nodes, nodes of one country); `buildChainConfig` generates 2–5 hop configs — each hop gets a select wrapper `HOP{n}` whose first member is the `HOP{n}-AUTO` url-test subgroup (automatic best node by default, manual pin honored via the wrapper), node clones named `<name> ⟵链` whose `dialer-proxy` points at the previous hop's wrapper, and anti-flap pacing that escalates per hop (180s/100ms, 300s/200ms, then 600s/300ms). Loop safety: a node endpoint (type|server|port|credential) may appear in at most one hop — later duplicates are skipped with a warning, and an emptied hop fails the build loudly rather than producing a broken chain. Nothing is dropped silently: every skip lands in `ChainBuildResult.warnings`.
+- Go core validation fixtures (`core/linkchain_chain_test.go`, commit `ea848d1982d8`): 2-, 3- and 5-hop documents mirroring the Dart generator output are validated through `handleValidateConfig`, so the vendored mihomo parser itself accepts the generated chain shape (clones, dialer-proxy chains, wrapper groups).
+- Chain management page (`lib/views/chains.dart`, commit `ab0e73d87c4e`): list of chain definitions with per-hop **current node display** (resolved from the live core groups: wrapper pin → auto subgroup's current pick, shown as 自动 · <node> or 已锁定 · <node>), enable (materialize + switch profile), regenerate, delete, and an end-to-end 测速 that runs the core delay test against `CHAIN-OUT`. The editor configures each hop's source profile, pool kind, group / hand-picked nodes / country, and saves on every change. Entry point: 工具 → 设置 → 链式代理.
+- Tests: Dart unit tests cover pool resolution for all four kinds, config generation (dialer wiring, pacing, dedupe warnings, empty-hop failure, hop-count bounds), current-node resolution, and definition persistence round-trip; Go fixtures cover core acceptance.
+
+### Verification
+
+- Run `47720421241` (commit `5f626ef0b977`, workflow dispatch re-run after the known caret-scroll flake failed run `47718607151`) **success**.
+- Run `47723250777` (commit `ea848d1982d8`) **success** — Go chain fixtures validated by the core.
+- Run `47728115890` (commit `ab0e73d87c4e`, workflow dispatch re-run after the same flake failed run `47726272227`) **success** — Flutter tests, Go core tests, ARM64 build, artifact upload all green.
+
+### Not yet implemented / verified
+
+- Regenerating a chain after its source subscription updates is a manual action on the chain page; chains do not auto-regenerate on subscription updates (pins are reconciled when regeneration happens).
+- Pools are drawn from a profile's inline proxies and static groups; nodes that only arrive through a proxy-provider cannot be chain pool members.
+- Country pools currently match on the country signal in node names (flag emoji / country names); stage 4 adds offline GeoIP for IP-literal nodes.
+- The chain page's 测速 measures end-to-end delay; real download throughput arrives in stage 4.
+- No device-level validation of chain traffic has been performed.
+
 ## CI
 
 - `.github/workflows/linkchain-ci.yml` runs Flutter tests, Go core tests, builds the Android ARM64 Debug APK, and uploads the APK as artifact `LinkChain-arm64-debug` (14-day retention). It runs on pushes to `linkchain/stage0-bootstrap` that touch source, test, or workflow paths, and on manual dispatch. Concurrency is set to cancel in-progress runs, so intermediate runs cancelled by a subsequent push are expected and are not failures.
-- Latest full green run: `47712222552` at commit `336c82314ce5` (see Stage 2 verification above).
+- Latest full green run: `47728115890` at commit `ab0e73d87c4e` (see Stage 3 verification above).
 - Two upstream tests are intermittently flaky and unrelated to the LinkChain changes: the code_forge caret scroll widget test, and the clash provider download-race tests in `test/providers/clash_providers_action_test.dart` (a cache file deletion races the very download under test). Each has both passed and failed on identical trees; single occurrences are re-run rather than treated as regressions.
 - No device VPN validation has been performed at any stage so far; CI success is build/test evidence only.
 - Detailed handover instructions, architecture constraints, requirements, evidence, and next actions are in `HANDOVER_TO_MUSE.md`.
 
 ## Next work
 
-1. Stage 3: chain proxy (dialer-proxy chains with per-hop automatic best-relay selection and manual lock).
-2. Stage 4: GeoIP country display and real throughput in speed tests.
-3. Stage 5: changeable app icon and wallpaper (including video wallpaper).
-4. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far).
+1. Stage 4: GeoIP country display and real throughput in speed tests.
+2. Stage 5: changeable app icon and wallpaper (including video wallpaper).
+3. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far).
