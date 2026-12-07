@@ -212,14 +212,51 @@ The user's first real-device acceptance (2026-12-07) passed the main functions b
 - The theme migration runs on Android (the acceptance platform). An existing desktop install keeps the old blue until the user picks the brand swatch in the theme page; fresh installs everywhere default to the brand color.
 - If the user had deliberately picked exactly the old stock blue as a custom color, the one-time theme migration rewrites it to the brand color once; they can re-pick blue from the swatches afterwards (it remains in the list) and it will stick.
 
+## Round 5 — Furina splash screen and install identity (2026-12-07)
+
+User feedback after the round-4 acceptance: the launch page still showed the stock FlClash look (plain light background + the FlClash gradient logo), and the system installer showed the app name "FlClash debug" with the stock FlClash icon. The first-open declaration page (stock FlClash, shown before this) stays unchanged by the user's explicit choice.
+
+### Splash page — layer identification (conclusion)
+
+The page in the user's screenshot is the **Android 12+ system splash screen**, not a Flutter page:
+
+- `android/app/src/main/res/values-v27/styles.xml` `LaunchTheme` set `windowSplashScreenBackground=@color/ic_launcher_background` (#F7F9FB, the plain light background) and `windowSplashScreenAnimatedIcon=@drawable/ic_launcher_foreground` (the stock gradient vector logo). `MainActivity.kt` does not call `installSplashScreen`, so the system renders this theme as-is.
+- The base `values/styles.xml` `LaunchTheme` had no `windowBackground`, so the pre-Android-12 path showed the theme default before Flutter's first frame.
+- On the Flutter side there is no dedicated splash page; the only pre-shell frame is `HomePage`'s `!hasViewSize` branch, which returned a plain page-colored `ColoredBox`.
+
+### Artwork source
+
+Official miHoYo artwork from the biligame Genshin Impact WIKI （原神 WIKI), file `芙宁娜立绘2.png` — the official Furina character-introduction poster (full body, Ousia form, blue-white palette), 750×1899, saved in staging as `icon-art/furina_art.png`. Rejected candidates: `芙宁娜.png` (only a 106×106 avatar), `芙宁娜立绘.png` (carries a third-party uploader watermark), `芙宁娜抽卡立绘.png` (stored damaged on the wiki, glitch-block edges). No fan art was used. Derivations (visually verified): `furina_vertical.jpg` (1080×1920 — the full poster centered over a blurred, lightened cover-fill of itself) and `furina_splash_icon.png` (864×864 square crop centered on the face/upper body, face inside the splash circle safe zone).
+
+### Changes
+
+1. **Built-in Furina wallpaper** (commit `2e37e14d19fe`): `assets/images/furina_wallpaper.jpg` (= `furina_vertical.jpg`); `lib/views/wallpaper.dart` gains `builtinFurinaWallpaperId='builtin-furina'`, `builtinFurinaWallpaperAsset='assets/images/furina_wallpaper.jpg'`, and a shared `_applyBuiltinArtwork` helper used by both built-ins; the wallpaper page lists "内置壁纸 · 芙宁娜" right after the Cyrene entry. Same pattern as round 4: fixed id, pure activation function, never duplicated, not force-enabled by default. `test/models/wallpaper_test.dart` gains a both-builtins-coexist test.
+2. **Native splash** (commit `767da453bfaf`): new `drawable-nodpi/splash_furina.png` (the square crop), `drawable-nodpi/launch_furina.jpg` (the vertical artwork), `drawable/launch_background.xml` (layer-list: `splash_background` color + `launch_furina` bitmap, gravity=fill), and `values/colors.xml` (`splash_background` = `#DCEFF8`). `values/styles.xml` and `values-night/styles.xml` `LaunchTheme` gain `android:windowBackground=@drawable/launch_background` (covers the pre-12 path); `values-v27/styles.xml` and `values-night-v27/styles.xml` set `windowSplashScreenBackground=@color/splash_background` and `windowSplashScreenAnimatedIcon=@drawable/splash_furina`. The night splash no longer uses #121212, so the light artwork blends in both modes.
+3. **Flutter first frame** (commit `8659692d6036`): `HomePage`'s `!hasViewSize` branch now returns a `_StartupSplash` widget — a `ColoredBox(0xFFDCEFF8)` with the built-in Furina wallpaper asset on top (`BoxFit.cover`). Rationale: at the first frame the user's wallpaper cannot be known synchronously (`WallpaperController` loads asynchronously when the shell mounts), so the built-in Furina art is the deterministic fallback; once the shell is up, a set wallpaper takes over through the existing wallpaper layer. No initialization timing or logic changed. The upstream test `test/pages/home_test.dart` "the frame before the view size is known paints the page" asserted the old page-color fill; it was updated (commit `34b0bf3ddc47`) to assert the splash base color `0xFFDCEFF8` — the only test change in this round.
+4. **Install identity** (commit `791b8b39291c`): root cause — `android/app/src/debug/AndroidManifest.xml` (debug source set) overrode the application label with the literal `FlClash Debug` and the icon with `@mipmap/ic_launcher` via `tools:replace`, and CI builds the debug build type, so the merged manifest — and therefore the system installer and Settings — showed that label and the stock icon even though round 4 had set `app_name` （星涟） and the launcher aliases; the main manifest's application `android:icon` was also still `@mipmap/ic_launcher`. Fix: the main manifest's application icon is now `@mipmap/ic_launcher_cyrene`, and the debug manifest was rewritten so the application and TileService labels are 星涟 and the icon is `@mipmap/ic_launcher_cyrene` (with an explanatory comment). The internal `appName` constant (`'FlClash'`, also the subscription-download User-Agent) is deliberately untouched; the signing configuration is unchanged (still the existing debug signing, so overlay install keeps working).
+
+### Verification
+
+- Run `47811710164` (commit `2e37e14d19fe`, Furina wallpaper): attempt 1 failed **only** the known code_forge caret-scroll flake; attempt 2 **success**.
+- Run `47818055742` (commit `767da453bfaf`, native splash): attempts 1–3 each failed **only** the same caret-scroll flake (5,589 other tests passing); attempt 4 **success**.
+- Run `47831475903` (commit `8659692d6036`, Flutter first frame): attempt 1 failed the one first-frame test described above (expected the old page color, got the new splash color) — a real expectation change, fixed by the test update; the caret-scroll flake did not appear.
+- Run `47834561253` (commit `34b0bf3ddc47`, test update) **success** on attempt 1.
+- Run `47838838951` (commit `791b8b39291c`, install identity) **success** on attempt 1 — Flutter tests, Go core tests, ARM64 build, artifact upload all green. Artifact: `LinkChain-arm64-debug` (see the CI section for size/expiry).
+
+### Not yet implemented / verified （待用户复验）
+
+- No device-level validation of this round: the real-device splash appearance (Android 12+ animated-icon splash and the pre-12 window-background path), the installer/Settings app name and icon after overlay install, and the first-frame handover from the native splash to `_StartupSplash` to the shell are CI-verified only in build/test logic, not observed on a device.
+- The Android 12+ system splash shows the square `splash_furina` crop as the animated icon over the `#DCEFF8` background; the full vertical artwork appears on the pre-12 window background and in the Flutter first frame. How the two read as one sequence is a device-observation item.
+- The first-frame splash always shows the built-in Furina art (deterministic fallback); a user-set wallpaper takes over only once the shell mounts, per the rationale above.
+
 ## CI
 
 - `.github/workflows/linkchain-ci.yml` runs Flutter tests, Go core tests, builds the Android ARM64 Debug APK, and uploads the APK as artifact `LinkChain-arm64-debug` (14-day retention). It runs on pushes to `linkchain/stage0-bootstrap` that touch source, test, or workflow paths, and on manual dispatch. Concurrency is set to cancel in-progress runs, so intermediate runs cancelled by a subsequent push are expected and are not failures.
-- Latest full green run: `47792211636` at commit `e8cf35e39518` (see Round 4 verification above). Artifact: `LinkChain-arm64-debug` (135,200,115 bytes, expires 2026-12-21).
+- Latest full green run: `47838838951` at commit `791b8b39291c` (see Round 5 verification above). Artifact: `LinkChain-arm64-debug` (137,228,116 bytes, expires 2026-12-21T14:34:19Z).
 - Two upstream tests are intermittently flaky and unrelated to the LinkChain changes: the code_forge caret scroll widget test, and the clash provider download-race tests in `test/providers/clash_providers_action_test.dart` (a cache file deletion races the very download under test). Each has both passed and failed on identical trees; single occurrences are re-run rather than treated as regressions.
 - No device VPN validation has been performed at any stage so far; CI success is build/test evidence only.
 - Detailed handover instructions, architecture constraints, requirements, evidence, and next actions are in `HANDOVER_TO_MUSE.md`.
 
 ## Next work
 
-1. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far). Stages 0–5 are complete, and the round-4 acceptance fixes are built and CI-green; the user re-runs acceptance on the round-4 APK, including the wallpaper, the Cyrene icon after overlay install, and the rebrand.
+1. Stage 6: final full acceptance on a real device by the user (no device validation has been performed at any stage so far). Stages 0–5 are complete, and the round-4 and round-5 fixes are built and CI-green; the user re-runs acceptance on the round-5 APK, including the wallpaper, the Cyrene icon after overlay install, the rebrand, the Furina splash sequence, and the installer name/icon.
