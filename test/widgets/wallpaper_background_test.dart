@@ -68,7 +68,7 @@ void main() {
     await file.writeAsBytes(_onePixelPng);
     final state = WallpaperState(
       enabled: true,
-      entries: [WallpaperEntry(id: 't1', path: file.path)],
+      entries: [WallpaperEntry(id: 't1', path: file.path, isVideo: false)],
       activeId: 't1',
     );
     SharedPreferences.setMockInitialValues({
