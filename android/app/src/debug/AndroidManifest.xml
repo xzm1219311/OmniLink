@@ -1,12 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- LinkChain round 5: this debug-source-set override used to pin
+         the label to "FlClash Debug" (and the stock icon), which is
+         exactly what the system installer showed for the debug APK.
+         The overrides now carry the same identity as the main
+         manifest (星涟 + the Cyrene icon); the build itself stays a
+         debug build with the existing debug signing. -->
     <application
-        android:icon="@mipmap/ic_launcher"
-        android:label="FlClash Debug"
+        android:icon="@mipmap/ic_launcher_cyrene"
+        android:label="星涟"
         tools:replace="android:label">
         <service
             android:name=".TileService"
-            android:label="FlClash Debug"
+            android:label="星涟"
             tools:replace="android:label" />
     </application>
 </manifest>
