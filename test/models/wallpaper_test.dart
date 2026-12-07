@@ -190,5 +190,23 @@ void main() {
       ]);
       expect(twice.activeId, 'builtin');
     });
+
+    test('both built-in wallpapers coexist without duplicates', () {
+      // The management page ships two stable-id built-ins (Cyrene from
+      // round 4, Furina from round 5); applying them in any order and
+      // re-applying either one must keep exactly one entry per id.
+      var state = activateWallpaperEntry(
+        const WallpaperState(),
+        entry('builtin-cyrene'),
+      );
+      state = activateWallpaperEntry(state, entry('builtin-furina'));
+      state = activateWallpaperEntry(state, entry('builtin-cyrene'));
+      expect(state.entries.map((item) => item.id), [
+        'builtin-cyrene',
+        'builtin-furina',
+      ]);
+      expect(state.activeId, 'builtin-cyrene');
+      expect(state.enabled, isTrue);
+    });
   });
 }

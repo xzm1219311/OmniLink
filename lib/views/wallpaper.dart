@@ -73,6 +73,14 @@ const builtinWallpaperId = 'builtin-cyrene';
 const builtinWallpaperAsset = 'assets/images/cyrene_wallpaper.jpg';
 const _builtinWallpaperFileName = 'builtin_cyrene.jpg';
 
+/// The built-in Furina wallpaper (round 5): bundled official artwork,
+/// listed after Cyrene on the management page. Same rules as the
+/// Cyrene entry — a stable id, applied through
+/// [activateWallpaperEntry], and never enabled by default.
+const builtinFurinaWallpaperId = 'builtin-furina';
+const builtinFurinaWallpaperAsset = 'assets/images/furina_wallpaper.jpg';
+const _builtinFurinaWallpaperFileName = 'builtin_furina.jpg';
+
 /// Renders one wallpaper entry (image or muted looping video) with
 /// the dim overlay applied. Used by the home background and by the
 /// full-screen viewer (with [dim] 0 there).
@@ -357,30 +365,45 @@ class _WallpaperViewState extends State<WallpaperView> {
     }
   }
 
-  Future<void> _applyBuiltin() async {
+  Future<void> _applyBuiltin() => _applyBuiltinArtwork(
+    id: builtinWallpaperId,
+    asset: builtinWallpaperAsset,
+    fileName: _builtinWallpaperFileName,
+    name: '昔涟',
+  );
+
+  Future<void> _applyBuiltinFurina() => _applyBuiltinArtwork(
+    id: builtinFurinaWallpaperId,
+    asset: builtinFurinaWallpaperAsset,
+    fileName: _builtinFurinaWallpaperFileName,
+    name: '芙宁娜',
+  );
+
+  Future<void> _applyBuiltinArtwork({
+    required String id,
+    required String asset,
+    required String fileName,
+    required String name,
+  }) async {
     try {
       WallpaperEntry? existing;
       for (final entry in _state.entries) {
-        if (entry.id == builtinWallpaperId) {
+        if (entry.id == id) {
           existing = entry;
           break;
         }
       }
       if (existing == null || !await File(existing.path).exists()) {
         final dir = await _wallpaperDir();
-        final file = File('${dir.path}/$_builtinWallpaperFileName');
+        final file = File('${dir.path}/$fileName');
         if (!await file.exists()) {
-          final data = await rootBundle.load(builtinWallpaperAsset);
+          final data = await rootBundle.load(asset);
           await file.writeAsBytes(data.buffer.asUint8List());
         }
-        existing = WallpaperEntry(
-          id: builtinWallpaperId,
-          path: file.path,
-          isVideo: false,
-        );
+        existing = WallpaperEntry(id: id, path: file.path, isVideo: false);
       }
       await _controller.update(activateWallpaperEntry(_state, existing));
-      dialogs.showBanner('已把内置壁纸「昔涟」设为当前壁纸。');
+      dialogs.showBanner('已把内置壁纸「$name」设为当前壁纸。');
     } catch (error) {
       dialogs.showBanner('设置内置壁纸失败：$error', level: BannerLevel.error);
     }
@@ -434,6 +457,20 @@ class _WallpaperViewState extends State<WallpaperView> {
             onTap: _applyBuiltin,
           ),
           ListItem(
+            title: const Text('内置壁纸 · 芙宁娜'),
+            subtitle: const Text('随应用附带的官方立绘，点按设为壁纸'),
+            leading: ClipRSuperellipse(
+              borderRadius: AppRadius.md,
+              child: Image.asset(
+                builtinFurinaWallpaperAsset,
+                width: 40,
+                height: 40,
+                fit: BoxFit.cover,
+              ),
+            ),
+            onTap: _applyBuiltinFurina,
+          ),
+          ListItem(
             title: const Text('启用壁纸'),
             subtitle: Text(state.enabled ? '已启用' : '已关闭'),
             onTap: () => _controller.update(
@@ -485,6 +522,8 @@ class _WallpaperViewState extends State<WallpaperView> {
               title: Text(
                 entry.id == builtinWallpaperId
                     ? '内置壁纸 · 昔涟'
+                    : entry.id == builtinFurinaWallpaperId
+                    ? '内置壁纸 · 芙宁娜'
                     : entry.isVideo
                     ? '视频壁纸'
                     : '图片壁纸',
