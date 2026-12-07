@@ -10,18 +10,39 @@ class LauncherIconPreset {
     required this.alias,
     required this.label,
     required this.colorValue,
+    this.assetImage,
   });
 
   final String id;
   final String alias;
   final String label;
   final int colorValue;
+
+  /// Bundled artwork shown instead of the glyph swatch, for presets
+  /// that are a picture rather than a tinted glyph.
+  final String? assetImage;
 }
 
-/// The preset icons shipped with the app. The default uses the stock
-/// FlClash artwork; the rest are LinkChain colorways of the chain-link
-/// motif.
+/// SharedPreferences key holding the chosen preset id.
+const launcherIconPresetPrefsKey = 'linkchain.launcherIconPreset';
+
+/// SharedPreferences flag for the round-4 one-time icon migration.
+const launcherIconMigratedPrefsKey = 'linkchain.launcherIconMigrated.v2';
+
+/// The preset a fresh install shows, and the round-4 default.
+const defaultLauncherIconPresetId = 'cyrene';
+
+/// The preset icons shipped with the app. Round 4 puts the Cyrene
+/// artwork first (it is also the manifest's default alias); the stock
+/// FlClash artwork and the LinkChain chain-link colorways follow.
 const launcherIconPresets = <LauncherIconPreset>[
+  LauncherIconPreset(
+    id: 'cyrene',
+    alias: 'IconCyrene',
+    label: '昔涟',
+    colorValue: 0xFFCE93D8,
+    assetImage: 'assets/images/cyrene_icon.png',
+  ),
   LauncherIconPreset(
     id: 'default',
     alias: 'IconDefault',

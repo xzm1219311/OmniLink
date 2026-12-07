@@ -22,8 +22,8 @@ class LauncherIconView extends StatefulWidget {
 }
 
 class _LauncherIconViewState extends State<LauncherIconView> {
-  static const _prefKey = 'linkchain.launcherIconPreset';
-  String _currentId = 'default';
+  static const _prefKey = launcherIconPresetPrefsKey;
+  String _currentId = defaultLauncherIconPresetId;
 
   @override
   void initState() {
@@ -34,7 +34,9 @@ class _LauncherIconViewState extends State<LauncherIconView> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
-    setState(() => _currentId = prefs.getString(_prefKey) ?? 'default');
+    setState(
+      () => _currentId = prefs.getString(_prefKey) ?? defaultLauncherIconPresetId,
+    );
   }
 
   Future<void> _applyPreset(LauncherIconPreset preset) async {
@@ -68,7 +70,7 @@ class _LauncherIconViewState extends State<LauncherIconView> {
       final target = File('${dir.path}/custom_icon.png');
       await File(picked.path).copy(target.path);
       final ok = await LauncherIconChannel.pinCustomShortcut(
-        label: 'LinkChain',
+        label: appDisplayName,
         iconPath: target.path,
       );
       dialogs.showBanner(
@@ -93,11 +95,21 @@ class _LauncherIconViewState extends State<LauncherIconView> {
           for (final preset in launcherIconPresets)
             ListItem(
               title: Text(preset.label),
-              leading: GlyphIcon(
-                AppGlyphs.link,
-                size: 28,
-                color: Color(preset.colorValue),
-              ),
+              leading: preset.assetImage == null
+                  ? GlyphIcon(
+                      AppGlyphs.link,
+                      size: 28,
+                      color: Color(preset.colorValue),
+                    )
+                  : ClipRSuperellipse(
+                      borderRadius: AppRadius.md,
+                      child: Image.asset(
+                        preset.assetImage!,
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
               trailing: Text(preset.id == _currentId ? '使用中' : ''),
               onTap: () => _applyPreset(preset),
             ),

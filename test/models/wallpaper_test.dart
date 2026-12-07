@@ -164,4 +164,31 @@ void main() {
       expect(result.index, 1);
     });
   });
+
+  group('activateWallpaperEntry', () {
+    test('adds a new entry, activates it and enables the feature', () {
+      final state = activateWallpaperEntry(
+        const WallpaperState(),
+        entry('builtin'),
+      );
+      expect(state.enabled, isTrue);
+      expect(state.entries.map((item) => item.id), ['builtin']);
+      expect(state.activeId, 'builtin');
+    });
+
+    test('re-applying the same id never duplicates the entry', () {
+      final once = activateWallpaperEntry(
+        stateWith(),
+        entry('builtin'),
+      );
+      final twice = activateWallpaperEntry(once, entry('builtin'));
+      expect(twice.entries.map((item) => item.id), [
+        'a',
+        'b',
+        'c',
+        'builtin',
+      ]);
+      expect(twice.activeId, 'builtin');
+    });
+  });
 }

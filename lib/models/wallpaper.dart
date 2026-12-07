@@ -171,6 +171,22 @@ int _defaultNextInt(int max) {
   return ((seed * 1103515245 + 12345) >> 16) % max;
 }
 
+/// Returns [state] with [entry] present and active, adding it when
+/// its id is new, and the wallpaper feature enabled. Callers that
+/// re-apply a stable-id entry (the built-in wallpaper) never create
+/// duplicates.
+WallpaperState activateWallpaperEntry(
+  WallpaperState state,
+  WallpaperEntry entry,
+) {
+  final exists = state.entries.any((item) => item.id == entry.id);
+  return state.copyWith(
+    enabled: true,
+    entries: exists ? state.entries : [...state.entries, entry],
+    activeId: entry.id,
+  );
+}
+
 /// Persistence for [WallpaperState] in SharedPreferences.
 class WallpaperStore {
   WallpaperStore({Future<SharedPreferences> Function()? preferences})

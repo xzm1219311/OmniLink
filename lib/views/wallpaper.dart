@@ -7,6 +7,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
@@ -63,6 +64,14 @@ Future<Directory> _wallpaperDir() async {
   await dir.create(recursive: true);
   return dir;
 }
+
+/// The built-in Cyrene wallpaper (round 4): bundled artwork the user
+/// can apply with one tap from the management page. It is never
+/// enabled by default; applying it copies it into the wallpaper
+/// library like any user-added entry, under a stable id.
+const builtinWallpaperId = 'builtin-cyrene';
+const builtinWallpaperAsset = 'assets/images/cyrene_wallpaper.jpg';
+const _builtinWallpaperFileName = 'builtin_cyrene.jpg';
 
 /// Renders one wallpaper entry (image or muted looping video) with
 /// the dim overlay applied. Used by the home background and by the
@@ -348,6 +357,35 @@ class _WallpaperViewState extends State<WallpaperView> {
     }
   }
 
+  Future<void> _applyBuiltin() async {
+    try {
+      WallpaperEntry? existing;
+      for (final entry in _state.entries) {
+        if (entry.id == builtinWallpaperId) {
+          existing = entry;
+          break;
+        }
+      }
+      if (existing == null || !await File(existing.path).exists()) {
+        final dir = await _wallpaperDir();
+        final file = File('${dir.path}/$_builtinWallpaperFileName');
+        if (!await file.exists()) {
+          final data = await rootBundle.load(builtinWallpaperAsset);
+          await file.writeAsBytes(data.buffer.asUint8List());
+        }
+        existing = WallpaperEntry(
+          id: builtinWallpaperId,
+          path: file.path,
+          isVideo: false,
+        );
+      }
+      await _controller.update(activateWallpaperEntry(_state, existing));
+      dialogs.showBanner('已把内置壁纸「昔涟」设为当前壁纸。');
+    } catch (error) {
+      dialogs.showBanner('设置内置壁纸失败：$error', level: BannerLevel.error);
+    }
+  }
+
   Future<void> _deleteEntry(WallpaperEntry entry) async {
     await File(entry.path).safeDelete();
     final entries = [
@@ -381,6 +419,20 @@ class _WallpaperViewState extends State<WallpaperView> {
       title: '壁纸',
       body: ListView(
         children: [
+          ListItem(
+            title: const Text('内置壁纸 · 昔涟'),
+            subtitle: const Text('随应用附带的官方立绘，点按设为壁纸'),
+            leading: ClipRSuperellipse(
+              borderRadius: AppRadius.md,
+              child: Image.asset(
+                builtinWallpaperAsset,
+                width: 40,
+                height: 40,
+                fit: BoxFit.cover,
+              ),
+            ),
+            onTap: _applyBuiltin,
+          ),
           ListItem(
             title: const Text('启用壁纸'),
             subtitle: Text(state.enabled ? '已启用' : '已关闭'),
@@ -430,7 +482,13 @@ class _WallpaperViewState extends State<WallpaperView> {
             const ListItem(title: Text('库里还没有壁纸，先添加一张')),
           for (final entry in state.entries) ...[
             ListItem(
-              title: Text(entry.isVideo ? '视频壁纸' : '图片壁纸'),
+              title: Text(
+                entry.id == builtinWallpaperId
+                    ? '内置壁纸 · 昔涟'
+                    : entry.isVideo
+                    ? '视频壁纸'
+                    : '图片壁纸',
+              ),
               subtitle: Text(
                 entry.id == state.activeId ? '当前壁纸' : '点按设为当前',
               ),
