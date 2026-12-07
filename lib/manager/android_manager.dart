@@ -13,6 +13,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prism_ui/banner.dart';
 
+/// SharedPreferences flag for the round-4 one-time theme migration.
+const _themeColorMigratedPrefsKey = 'linkchain.themeColorMigrated.v2';
+
 class AndroidManager extends ConsumerStatefulWidget {
   final Widget child;
 
@@ -51,6 +54,30 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
     service?.addListener(this);
     app?.onPackagesChanged = _reloadPackages;
     unawaited(_migrateLauncherIcon());
+    unawaited(_migrateThemeColor());
+  }
+
+  /// Round 4: configs written before the rebrand carry the old stock
+  /// blue as their primary color, because it used to be the default
+  /// (defaultThemeProps). Rewrite exactly that value to the new brand
+  /// default, once; any other stored color is a deliberate pick and
+  /// stays. The provider update flows into the persisted config.
+  Future<void> _migrateThemeColor() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_themeColorMigratedPrefsKey) ?? false) return;
+      const oldDefaultBlue = 0xFF007AFF;
+      if (ref.read(themeSettingProvider).primaryColor == oldDefaultBlue) {
+        ref
+            .read(themeSettingProvider.notifier)
+            .update(
+              (state) => state.copyWith(primaryColor: defaultPrimaryColor),
+            );
+      }
+      await prefs.setBool(_themeColorMigratedPrefsKey, true);
+    } catch (_) {
+      // Cosmetic only; never block startup on the theme.
+    }
   }
 
   /// Round 4: the Cyrene activity-alias is new, and Android keeps

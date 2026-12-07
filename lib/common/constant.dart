@@ -204,9 +204,11 @@ const pausedMaxDnsQueriesLength = maxDnsQueriesLength * 2;
 const trafficSampleLength = 30;
 
 // iOS 27's system colors but the deeper blue of earlier iOS, in the order of the
-// macOS accent colors.
+// macOS accent colors. The brand pink-purple (the default seed) is
+// appended last: the first entries double as the website palette's
+// seeds, whose order is pinned by test/tool/site_palette_test.dart.
 const defaultPrimaryColors = [
-  defaultPrimaryColor,
+  0xFF007AFF,
   0xFFCB30E0,
   0xFFFF2D55,
   0xFFFF383C,
@@ -214,6 +216,7 @@ const defaultPrimaryColors = [
   0xFFFFCC00,
   0xFF34C759,
   0xFF8E8E93,
+  defaultPrimaryColor,
 ];
 
 const scriptTemplate = '''

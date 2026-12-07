@@ -131,12 +131,11 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 /// the summary cards instead, so no list scrolls inside a page that scrolls.
 /// The dashboard's brand strip (round 4): the app artwork and name at
 /// the top of the home page, so the app identifies itself at a glance
-/// instead of opening on anonymous cards.
+/// instead of opening on anonymous cards. It heads the scrolling
+/// layouts (phone, tablet, two-column desktop); the wide desktop
+/// grid is height-fitted to the window and keeps its exact rows.
 class _BrandHeader extends StatelessWidget {
   const _BrandHeader();
-
-  /// Laid-out height, for the wide desktop layout's height math.
-  static const double height = 40;
 
   @override
   Widget build(BuildContext context) {
@@ -146,8 +145,8 @@ class _BrandHeader extends StatelessWidget {
           borderRadius: AppRadius.md,
           child: Image.asset(
             'assets/images/cyrene_icon.png',
-            width: height,
-            height: height,
+            width: 40,
+            height: 40,
             fit: BoxFit.cover,
           ),
         ),
@@ -295,11 +294,10 @@ class _DesktopDashboard extends StatelessWidget {
         ];
         final rowsHeight =
             padding.vertical +
-            _BrandHeader.height +
             topHeight +
             controlHeight +
             middleHeight +
-            gap * 4;
+            gap * 3;
         final tablesFit = constraints.maxHeight >= rowsHeight + tablesHeight;
         final fills = constraints.maxHeight >= rowsHeight + summaryHeight;
         return SingleChildScrollView(
@@ -311,7 +309,6 @@ class _DesktopDashboard extends StatelessWidget {
               child: Column(
                 spacing: gap,
                 children: [
-                  const _BrandHeader(),
                   ...rows,
                   if (tablesFit)
                     Expanded(
