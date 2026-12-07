@@ -62,13 +62,16 @@ void main() {
   testWidgets('wallpaper background renders the active entry', (
     tester,
   ) async {
-    final dir = await Directory.systemTemp.createTemp('lc_wallpaper_test');
-    addTearDown(() => dir.delete(recursive: true));
-    final file = File('${dir.path}/wp.png');
-    await file.writeAsBytes(_onePixelPng);
+    // Real file IO has to run outside the test's fake-async zone.
+    final file = await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('lc_wallpaper_test');
+      final created = File('${dir.path}/wp.png');
+      await created.writeAsBytes(_onePixelPng);
+      return created;
+    });
     final state = WallpaperState(
       enabled: true,
-      entries: [WallpaperEntry(id: 't1', path: file.path, isVideo: false)],
+      entries: [WallpaperEntry(id: 't1', path: file!.path, isVideo: false)],
       activeId: 't1',
     );
     SharedPreferences.setMockInitialValues({
@@ -76,9 +79,6 @@ void main() {
     });
     await tester.pumpWidget(
       const TestApp(wrapInProviderScope: true, child: WallpaperBackground()),
-    );
-    await tester.runAsync(
-      () => WallpaperController.instance.load(isAppStart: true),
     );
     await tester.pumpAndSettle();
     expect(find.byType(WallpaperMedia), findsOneWidget);
