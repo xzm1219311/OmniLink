@@ -202,7 +202,7 @@ class _AboutHero extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(_logoInset),
                 child: Image.asset(
-                  'assets/images/icon.png',
+                  'assets/images/cyrene_icon.png',
                   width: _logoSize - _logoInset * 2,
                   height: _logoSize - _logoInset * 2,
                 ),
@@ -211,8 +211,15 @@ class _AboutHero extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           Text(
-            appName,
+            appDisplayName,
             style: AppTextStyle.title2.of(context, emphasized: true),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'StarRipple',
+            style: AppTextStyle.body.of(
+              context,
+            ).copyWith(color: colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 10),
           Wrap(

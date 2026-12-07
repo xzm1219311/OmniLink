@@ -10,6 +10,11 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter/widgets.dart';
 
 const appName = 'FlClash';
+
+/// The user-facing app name (StarRipple). Display surfaces use this;
+/// [appName] stays 'FlClash' because it also feeds plumbing such as
+/// the subscription User-Agent, which servers match on.
+const appDisplayName = '星涟';
 const appHelperService = 'FlClashHelperService';
 const coreManifestName = 'manifest.json';
 const browserUa =
