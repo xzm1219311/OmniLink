@@ -14,4 +14,5 @@ export 'record_filter.dart';
 export 'references.dart';
 export 'rule_table.dart';
 export 'state.dart';
+export 'throughput.dart';
 export 'tracker_speed_sampler.dart';
