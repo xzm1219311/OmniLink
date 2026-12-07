@@ -4,6 +4,7 @@ import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/wallpaper.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
@@ -88,6 +89,21 @@ class ThemeManager extends ConsumerWidget {
   @override
   Widget build(BuildContext context, ref) {
     globalState.measure = MeasureScope.of(context);
+    // LinkChain: the wallpaper scope sits above every route (tab pages
+    // and pages pushed over them alike), so a page's Scaffold can lay
+    // out on a translucent surface while a wallpaper is active.
+    return ListenableBuilder(
+      listenable: WallpaperController.instance,
+      builder: (context, _) {
+        return WallpaperPageScope(
+          active: WallpaperController.instance.isActive,
+          child: _buildScoped(context, ref),
+        );
+      },
+    );
+  }
+
+  Widget _buildScoped(BuildContext context, WidgetRef ref) {
     return AppViewScope(
       child: _AppMediaQuery(
         // Every rebuild outside a nearer LayoutBuilder, a route transition's

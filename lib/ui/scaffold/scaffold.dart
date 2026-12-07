@@ -36,6 +36,46 @@ class ScaffoldKeyword {
 typedef AppBarSearchStateBuilder =
     AppBarSearchState? Function(AppBarSearchState? state);
 
+/// How much of the page surface stays over the wallpaper while one is
+/// active: enough tint to keep text readable, little enough that the
+/// wallpaper reads as the page's background.
+const double wallpaperPageBackgroundAlpha = 0.55;
+
+/// Provided by the app shell while a wallpaper is active, so a page's
+/// [Scaffold] lays out on a translucent page surface and the wallpaper
+/// layer behind the shell shows through. The scope lives above the
+/// navigator, so pages pushed over the tabs share it. Sheets and
+/// dialogs keep their opaque surface: only the page form of [Scaffold]
+/// reads this.
+class WallpaperPageScope extends InheritedWidget {
+  const WallpaperPageScope({
+    super.key,
+    required this.active,
+    required super.child,
+  });
+
+  final bool active;
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<WallpaperPageScope>()
+          ?.active ??
+      false;
+
+  /// The translucent page background to paint while a wallpaper is
+  /// active, or null when none is and the caller keeps its default.
+  static Color? backgroundOf(BuildContext context) {
+    if (!of(context)) return null;
+    return SurfaceLevel.page
+        .colorOf(context.colorScheme)
+        .withValues(alpha: wallpaperPageBackgroundAlpha);
+  }
+
+  @override
+  bool updateShouldNotify(WallpaperPageScope oldWidget) =>
+      active != oldWidget.active;
+}
+
 class Scaffold extends StatefulWidget {
   final Widget body;
   final Color? backgroundColor;
@@ -767,7 +807,11 @@ class ScaffoldState extends State<Scaffold>
     );
   }
 
-  PreferredSizeWidget _buildAppBar(VoidCallback? backAction, _SheetForm form) {
+  PreferredSizeWidget _buildAppBar(
+    VoidCallback? backAction,
+    _SheetForm form,
+    Color? backgroundColor,
+  ) {
     final isCompact = form.isCompact;
     final isMobileView = ViewScope.isMobileOf(context);
     final pushed =
@@ -783,7 +827,7 @@ class ScaffoldState extends State<Scaffold>
     final uncovered = ReverseAnimation(sheetCoverOf(context));
     return ScaffoldBar(
       isCompact: isCompact,
-      backgroundColor: widget.backgroundColor,
+      backgroundColor: backgroundColor,
       loading: _loadingNotifier,
       listenable: Listenable.merge([_appBarState, _searchCovered]),
       builder: (_) {
@@ -880,8 +924,14 @@ class ScaffoldState extends State<Scaffold>
     final keywords = widget.keywords;
     final header = widget.header;
     final docked = form.dockedSearch;
+    // While a wallpaper is active, a page (never a sheet) paints a
+    // translucent page surface so the shell's wallpaper shows through;
+    // an explicit backgroundColor always wins.
+    final backgroundColor =
+        widget.backgroundColor ??
+        (form.isCompact ? null : WallpaperPageScope.backgroundOf(context));
     return PrismScaffold(
-      bar: _buildAppBar(backAction, form),
+      bar: _buildAppBar(backAction, form, backgroundColor),
       body: SortModeScope(sorting: _sorting, child: widget.body),
       headerListenable: keywords,
       headerBuilder: header != null
@@ -900,7 +950,7 @@ class ScaffoldState extends State<Scaffold>
       footActions: form.pop?.atFoot == true
           ? _buildFootActions(widget.confirmationAction!)
           : null,
-      backgroundColor: widget.backgroundColor,
+      backgroundColor: backgroundColor,
       resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
     );
   }

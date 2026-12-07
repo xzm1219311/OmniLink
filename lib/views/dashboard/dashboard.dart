@@ -71,7 +71,11 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final gap = cardSpacingOf(context, ref.watch(viewModeProvider));
     final appLocalizations = context.appLocalizations;
     return Scaffold(
-      backgroundColor: DashboardColors.of(context).page,
+      // The dashboard names its page color itself, so it has to give
+      // the wallpaper the same translucent surface other pages get.
+      backgroundColor:
+          WallpaperPageScope.backgroundOf(context) ??
+          DashboardColors.of(context).page,
       title: editing
           ? appLocalizations.editDashboard
           : appLocalizations.dashboard,
