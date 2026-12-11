@@ -41,6 +41,22 @@ android {
     }
 
     signingConfigs {
+        // LinkChain: pin the debug signing key (CI supplies it from an
+        // Actions secret via local.properties). The GitHub runner's
+        // generated debug keystore changes with the runner image, which
+        // silently breaks overlay installs (signature mismatch) and
+        // would force an uninstall that wipes subscriptions.
+        val debugStoreFile = localProperties.getProperty("debugStoreFile")
+        val debugStorePassword = localProperties.getProperty("debugStorePassword")
+        if (debugStoreFile != null && debugStorePassword != null) {
+            getByName("debug") {
+                storeFile = file(debugStoreFile)
+                storePassword = debugStorePassword
+                keyAlias = "linkchain"
+                keyPassword = debugStorePassword
+                storeType = "PKCS12"
+            }
+        }
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseStoreFile

@@ -70,6 +70,22 @@ jobs:
             echo "sdk.dir=$ANDROID_HOME"
           } > local.properties
 
+      - name: Pin debug signing key
+        env:
+          LINKCHAIN_KEYSTORE_B64: ${{ secrets.LINKCHAIN_KEYSTORE_B64 }}
+          LINKCHAIN_KEYSTORE_PASSWORD: ${{ secrets.LINKCHAIN_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$LINKCHAIN_KEYSTORE_B64" ]; then
+            echo "$LINKCHAIN_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/linkchain-debug.p12"
+            {
+              echo "debugStoreFile=$RUNNER_TEMP/linkchain-debug.p12"
+              echo "debugStorePassword=$LINKCHAIN_KEYSTORE_PASSWORD"
+            } >> android/local.properties
+            echo "debug signing key pinned"
+          else
+            echo "::warning::LINKCHAIN_KEYSTORE_B64 secret missing; runner debug key will be used"
+          fi
+
       - name: Install Flutter dependencies
         run: flutter pub get
 
