@@ -11,6 +11,7 @@ on:
       - 'android/**'
       - 'plugins/**'
       - 'test/**'
+      - 'assets/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - '.github/workflows/linkchain-ci.yml'
@@ -83,6 +84,13 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: flutter build apk --debug --target-platform android-arm64
+
+      - name: Report APK identity (overlay-install check)
+        run: |
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2" dump badging "$apk" | head -3 || true
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | grep -i "SHA-256" || true
+          ls -l "$apk"
 
       - name: Upload LinkChain ARM64 debug APK
         uses: actions/upload-artifact@v4

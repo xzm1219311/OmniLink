@@ -66,10 +66,21 @@ extension type CoreController._(CoreHandlerInterface _interface)
     final homePath = await appPath.homeDirPath;
     const geoFileNameList = [MMDB, GEOIP, GEOSITE, ASN];
     try {
+      // LinkChain: refresh the bundled geo data once per app version.
+      // Overlay installs keep the home directory, so without this the
+      // geo files extracted by the first install would stay forever
+      // (only the runtime auto-update would ever replace them).
+      final markerFile = File(join(homePath, '.geo-bundle-version'));
+      final bundledVersion = await markerFile.exists()
+          ? int.tryParse((await markerFile.readAsString()).trim()) ?? 0
+          : 0;
+      // Bump this stamp whenever the bundled geo assets are replaced.
+      const geoBundleStamp = 20261211;
+      final refreshBundled = geoBundleStamp > bundledVersion;
       for (final geoFileName in geoFileNameList) {
         final geoFile = File(join(homePath, geoFileName));
         final isExists = await geoFile.exists();
-        if (isExists) {
+        if (isExists && !refreshBundled) {
           continue;
         }
         final asset = 'assets/data/$geoFileName';
@@ -82,6 +93,9 @@ extension type CoreController._(CoreHandlerInterface _interface)
         final data = await rootBundle.load(asset);
         final List<int> bytes = data.buffer.asUint8List();
         await geoFile.writeAsBytes(bytes, flush: true);
+      }
+      if (refreshBundled) {
+        await markerFile.writeAsString('$geoBundleStamp', flush: true);
       }
     } catch (e) {
       commonPrint.log(
