@@ -275,9 +275,6 @@ class DashboardCardHeader extends StatelessWidget {
       child: Row(
         spacing: 8,
         children: [
-              shape: AppShape.full,
-            ),
-          ),
           if (glyph case final glyph?)
             GlyphIcon(glyph, size: glyphSize, color: iconColor),
           Expanded(
