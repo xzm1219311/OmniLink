@@ -84,6 +84,7 @@ void main() {
         'enhanced-mode': 'fake-ip',
         'nameserver': ['1.1.1.1'],
         'ipv6': true,
+        'fake-ip-range6': 'fdfe:dcba:9876::1/64',
         'fallback-filter': {'geoip': true},
       });
     },
