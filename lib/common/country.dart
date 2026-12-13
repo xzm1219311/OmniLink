@@ -292,9 +292,11 @@ class GeoIpCountryDb {
   }
 
   /// The ISO country code owning [ip] (a dotted-quad literal), or null.
+  /// Private, loopback, link-local and other non-routable addresses have
+  /// no country even if a range table happened to cover them.
   String? lookup(String ip) {
     final value = ipv4ValueOf(ip);
-    if (value == null) return null;
+    if (value == null || _isNonRoutableIpv4(value)) return null;
     var low = 0;
     var high = _count - 1;
     while (low <= high) {
@@ -311,23 +313,75 @@ class GeoIpCountryDb {
   }
 }
 
-GeoIpCountryDb? _sharedDb;
-var _sharedDbLoading = false;
+Future<GeoIpCountryDb?>? _sharedDbLoad;
 
-/// Loads the bundled GeoIP table once and shares it. Returns null when
-/// the asset cannot be read (name-based resolution still works).
-Future<GeoIpCountryDb?> loadGeoIpCountryDb() async {
-  if (_sharedDb != null || _sharedDbLoading) return _sharedDb;
-  _sharedDbLoading = true;
-  try {
-    final data = await rootBundle.load(GeoIpCountryDb.assetPath);
-    _sharedDb = GeoIpCountryDb.parse(data.buffer.asUint8List());
-  } catch (_) {
-    _sharedDb = null;
-  } finally {
-    _sharedDbLoading = false;
+/// Loads the bundled GeoIP table once and shares it; concurrent callers
+/// await the same load instead of reading a half-loaded null. Returns
+/// null when the asset cannot be read (name-based resolution still
+/// works).
+Future<GeoIpCountryDb?> loadGeoIpCountryDb() {
+  return _sharedDbLoad ??= () async {
+    try {
+      final data = await rootBundle.load(GeoIpCountryDb.assetPath);
+      return GeoIpCountryDb.parse(data.buffer.asUint8List());
+    } catch (_) {
+      return null;
+    }
+  }();
+}
+
+bool _isNonRoutableIpv4(int value) {
+  final a = value >> 24;
+  final b = (value >> 16) & 0xFF;
+  return a == 0 ||
+      a == 10 ||
+      a == 127 ||
+      (a == 100 && b >= 64 && b <= 127) ||
+      (a == 169 && b == 254) ||
+      (a == 172 && b >= 16 && b <= 31) ||
+      (a == 192 && b == 168) ||
+      a >= 224;
+}
+
+/// The `name -> server` map of a profile config's own `proxies:` list.
+/// A name carried by more than one entry is dropped entirely: the card
+/// for that name cannot tell which entry it is, so it shows no GeoIP
+/// country rather than a possibly wrong one. Proxy-provider nodes are
+/// not in this list at all, so they never enter the map.
+Map<String, String> proxyServerByName(Map<String, dynamic> config) {
+  final proxies = config['proxies'];
+  if (proxies is! List) return const {};
+  final servers = <String, String>{};
+  final ambiguous = <String>{};
+  for (final entry in proxies) {
+    if (entry is! Map) continue;
+    final name = entry['name']?.toString() ?? '';
+    final server = entry['server']?.toString().trim() ?? '';
+    if (name.isEmpty || server.isEmpty) continue;
+    if (servers.containsKey(name) || ambiguous.contains(name)) {
+      servers.remove(name);
+      ambiguous.add(name);
+    } else {
+      servers[name] = server;
+    }
   }
-  return _sharedDb;
+  return servers;
+}
+
+/// The country code for a node card: what the [name] itself declares
+/// wins; otherwise the offline GeoIP result for the node's server, when
+/// [serverByName] (see [proxyServerByName]) knows it and it is an IPv4
+/// literal. Null when neither knows.
+String? countryCodeForNodeName(
+  String name, {
+  required Map<String, String> serverByName,
+  GeoIpCountryDb? geoIp,
+}) {
+  final fromName = countryCodeFromName(name);
+  if (fromName != null) return fromName;
+  final server = serverByName[name];
+  if (server == null || geoIp == null) return null;
+  return geoIp.lookup(server);
 }
 
 /// The country code of a proxy definition: what its name declares, or

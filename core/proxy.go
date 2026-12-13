@@ -246,5 +246,50 @@ func handleConvertProxies(params PathParams) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return convert.ConvertsV2Ray(buf)
+	lines := shareLinkLines(buf)
+	hasShadowTLS := false
+	for _, line := range lines {
+		if _, present, _ := parseShadowTLSPlugin(line); present {
+			hasShadowTLS = true
+			break
+		}
+	}
+	if !hasShadowTLS {
+		return convert.ConvertsV2Ray(buf)
+	}
+	// The whole-buffer converter drops the shadow-tls plugin, so a list
+	// carrying one is converted line by line instead, with the same
+	// duplicate-name suffixing the converter applies. Malformed
+	// shadow-tls lines yield nothing here and are named by the host's
+	// import accounting.
+	proxies := []map[string]any{}
+	names := map[string]int{}
+	for _, line := range lines {
+		for _, proxy := range decodeShareLinkLine(line) {
+			name, _ := proxy["name"].(string)
+			if index, duplicate := names[name]; duplicate {
+				index++
+				names[name] = index
+				proxy["name"] = fmt.Sprintf("%s-%02d", name, index)
+			} else {
+				names[name] = 0
+			}
+			proxies = append(proxies, proxy)
+		}
+	}
+	return proxies, nil
+}
+
+// shareLinkLines splits a share-link list the way the converter does:
+// base64 first when the whole buffer is base64, then one link per line.
+func shareLinkLines(buf []byte) []string {
+	data := convert.DecodeBase64(buf)
+	lines := []string{}
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimRight(raw, " \r")
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }

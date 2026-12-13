@@ -39,12 +39,18 @@ class DashboardCard extends StatelessWidget {
     this.semanticLabel,
     this.clipBehavior = Clip.none,
     this.side = BorderSide.none,
+    this.highlight = false,
     required this.child,
   });
 
   final EdgeInsetsGeometry? padding;
   final VoidCallback? onTap;
   final String? semanticLabel;
+
+  /// The home hero cards: a pink-purple wash and rim blended over the
+  /// card color. A static gradient, not a backdrop blur, so scrolling
+  /// past it costs no more than any other card on a low-end phone.
+  final bool highlight;
 
   /// Drawn over the content, which may bleed to the card's edge.
   final BorderSide side;
@@ -64,12 +70,39 @@ class DashboardCard extends StatelessWidget {
     );
     final onTap = this.onTap;
     final color = DashboardColors.of(context).card;
+    final colorScheme = context.colorScheme;
+    final rim = side != BorderSide.none
+        ? side
+        : highlight
+        ? BorderSide(
+            color: colorScheme.primary.withValues(alpha: 0.35),
+            width: 1,
+          )
+        : BorderSide.none;
     final card = Container(
       clipBehavior: clipBehavior,
-      decoration: ShapeDecoration(color: color, shape: shape),
-      foregroundDecoration: side == BorderSide.none
+      decoration: highlight
+          ? ShapeDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.alphaBlend(
+                    colorScheme.primary.withValues(alpha: 0.16),
+                    color,
+                  ),
+                  Color.alphaBlend(
+                    colorScheme.tertiary.withValues(alpha: 0.10),
+                    color,
+                  ),
+                ],
+              ),
+              shape: shape,
+            )
+          : ShapeDecoration(color: color, shape: shape),
+      foregroundDecoration: rim == BorderSide.none
           ? null
-          : ShapeDecoration(shape: shape.copyWith(side: side)),
+          : ShapeDecoration(shape: shape.copyWith(side: rim)),
       child: onTap == null
           ? content
           : PressSurface(
@@ -242,6 +275,20 @@ class DashboardCardHeader extends StatelessWidget {
       child: Row(
         spacing: 8,
         children: [
+          // The brand mark on every card header: a short pink-purple
+          // gradient bar, painted once per card, no blur involved.
+          Container(
+            width: 3.5,
+            height: 14 * scale,
+            decoration: ShapeDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [colorScheme.primary, colorScheme.tertiary],
+              ),
+              shape: AppShape.full,
+            ),
+          ),
           if (glyph case final glyph?)
             GlyphIcon(glyph, size: glyphSize, color: iconColor),
           Expanded(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fl_clash/common/link.dart';
 import 'package:flutter/services.dart';
@@ -177,6 +178,48 @@ void main() {
           'vmess://eyJhZGQiOiIxLjIuMy40In0=',
         ]),
         'vmess://eyJhZGQiOiIxLjIuMy40In0=',
+      );
+    });
+
+    test('accepts a multi-line share link list with CRLF and blanks', () {
+      expect(
+        profileUrlFromQrCodes([
+          '  ss://a@one.example:8388#one\r\n'
+              '\r\n'
+              'vless://u@two.example:443#two\r\n'
+              'trojan://p@three.example:443#three  ',
+        ]),
+        'ss://a@one.example:8388#one\n'
+        'vless://u@two.example:443#two\n'
+        'trojan://p@three.example:443#three',
+      );
+    });
+
+    test('accepts a base64 share link list', () {
+      const plain =
+          'ss://a@one.example:8388#one\nvless://u@two.example:443#two';
+      final encoded = base64.encode(utf8.encode(plain));
+      expect(profileUrlFromQrCodes([encoded]), plain);
+      // URL-safe alphabet, padding dropped, wrapped across lines.
+      final urlSafe = base64Url
+          .encode(utf8.encode(plain))
+          .replaceAll('=', '');
+      final wrapped =
+          '${urlSafe.substring(0, 10)}\r\n${urlSafe.substring(10)}';
+      expect(profileUrlFromQrCodes(['  $wrapped  ']), plain);
+    });
+
+    test('rejects empty, blank and non-list base64 codes', () {
+      expect(profileUrlFromQrCodes([null, '', '   ', '\r\n\r\n']), isNull);
+      expect(
+        profileUrlFromQrCodes([base64.encode(utf8.encode('hello world'))]),
+        isNull,
+      );
+      expect(profileUrlFromQrCodes(['not!base64!at!all']), isNull);
+      // Prose around a link is not a list.
+      expect(
+        profileUrlFromQrCodes(['node:\nss://a@one.example:8388#one']),
+        isNull,
       );
     });
 

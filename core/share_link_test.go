@@ -1,7 +1,12 @@
 package core
 
 import (
+	"encoding/base64"
 	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -295,11 +300,6 @@ func TestShareLinksLeaveOutWhatNoLinkCarries(t *testing.T) {
 			"realm-opts": map[string]any{"enable": true},
 		},
 		{
-			"name": "shadow-tls", "type": "ss", "server": "a.example", "port": 443,
-			"cipher": "aes-128-gcm", "password": "p", "plugin": "shadow-tls",
-			"plugin-opts": map[string]any{"host": "cdn.example", "password": "x"},
-		},
-		{
 			"name": "trojan ws host", "type": "trojan", "server": "a.example", "port": 443,
 			"password": "p", "network": "ws",
 			"ws-opts": map[string]any{"path": "/ws", "headers": map[string]any{"Host": "cdn.example"}},
@@ -330,5 +330,118 @@ func TestDecodeShareLinksAnswersEveryLine(t *testing.T) {
 	}
 	if results[0][0]["name"] != "one" || results[2][0]["name"] != "two" {
 		t.Errorf("names = %v, %v", results[0][0]["name"], results[2][0]["name"])
+	}
+}
+
+func TestDecodeShareLinksKeepsShadowTLSPlugin(t *testing.T) {
+	user := base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:pass"))
+	encoded := "ss://" + user + "@a.example:443?plugin=" +
+		url.QueryEscape("shadow-tls;host=cdn.example;password=secret;version=3") + "#node"
+	raw := "ss://" + user + "@a.example:443" +
+		"?plugin=shadow-tls;host=cdn.example;password=p\\;ss\\=word#raw"
+	results := handleDecodeShareLinks(LinesParams{Lines: []string{encoded, raw}})
+	if len(results) != 2 || len(results[0]) != 1 || len(results[1]) != 1 {
+		t.Fatalf("results = %v", results)
+	}
+	proxy := results[0][0]
+	if proxy["plugin"] != "shadow-tls" {
+		t.Fatalf("plugin = %v, want shadow-tls (%v)", proxy["plugin"], proxy)
+	}
+	wantOpts := map[string]any{
+		"host": "cdn.example", "password": "secret", "version": 3,
+	}
+	if !reflect.DeepEqual(proxy["plugin-opts"], wantOpts) {
+		t.Errorf("plugin-opts = %v, want %v", proxy["plugin-opts"], wantOpts)
+	}
+	rawOpts, _ := results[1][0]["plugin-opts"].(map[string]any)
+	if rawOpts["password"] != "p;ss=word" {
+		t.Errorf("escaped password = %v, want p;ss=word", rawOpts["password"])
+	}
+	if _, hasVersion := rawOpts["version"]; hasVersion {
+		t.Errorf("version present without being given: %v", rawOpts)
+	}
+}
+
+func TestDecodeShareLinksDropsMalformedShadowTLS(t *testing.T) {
+	user := base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:pass"))
+	link := func(plugin string) string {
+		return "ss://" + user + "@a.example:443?plugin=" + url.QueryEscape(plugin) + "#node"
+	}
+	results := handleDecodeShareLinks(LinesParams{Lines: []string{
+		link("shadow-tls;host=cdn.example"),
+		link("shadow-tls;password=secret"),
+		link("shadow-tls"),
+		link("shadow-tls;host=cdn.example;password=s;version=9"),
+		link("shadow-tls;host=cdn.example;password=s;strict=true"),
+		link("shadow-tls;host;password=s"),
+		"trojan://pw@a.example:443#still-imports",
+	}})
+	for i, result := range results[:6] {
+		if len(result) != 0 {
+			t.Errorf("malformed line %d imported as %v", i, result)
+		}
+	}
+	if len(results[6]) != 1 {
+		t.Errorf("neighbouring line lost: %v", results[6])
+	}
+}
+
+func TestShadowTLSShareLinkRoundTrips(t *testing.T) {
+	links := handleEncodeShareLinks(ProxiesParams{Proxies: []map[string]any{{
+		"name": "shadow-tls", "type": "ss", "server": "a.example", "port": 443,
+		"cipher": "aes-128-gcm", "password": "p", "plugin": "shadow-tls",
+		"plugin-opts": map[string]any{
+			"host": "cdn.example", "password": "s;e=cret", "version": 3,
+		},
+	}}})
+	if links[0] == "" {
+		t.Fatal("shadow-tls proxy encoded to no link")
+	}
+	results := handleDecodeShareLinks(LinesParams{Lines: links})
+	if len(results[0]) != 1 {
+		t.Fatalf("round trip = %v", results)
+	}
+	opts, _ := results[0][0]["plugin-opts"].(map[string]any)
+	want := map[string]any{
+		"host": "cdn.example", "password": "s;e=cret", "version": 3,
+	}
+	if results[0][0]["plugin"] != "shadow-tls" || !reflect.DeepEqual(opts, want) {
+		t.Errorf("round trip plugin = %v %v, want shadow-tls %v",
+			results[0][0]["plugin"], opts, want)
+	}
+}
+
+func TestConvertProxiesKeepsShadowTLSPlugin(t *testing.T) {
+	user := base64.RawURLEncoding.EncodeToString([]byte("aes-128-gcm:pass"))
+	list := "ss://" + user + "@a.example:443?plugin=" +
+		url.QueryEscape("shadow-tls;host=cdn.example;password=secret;version=3") + "#node\r\n" +
+		"ss://" + user + "@b.example:443?plugin=" +
+		url.QueryEscape("shadow-tls;host=cdn.example") + "#malformed\n" +
+		"trojan://pw@c.example:443#node\n"
+	for name, content := range map[string]string{
+		"plain":  list,
+		"base64": base64.StdEncoding.EncodeToString([]byte(list)),
+	} {
+		path := filepath.Join(t.TempDir(), name+".txt")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		proxies, err := handleConvertProxies(PathParams{Path: path})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(proxies) != 2 {
+			t.Fatalf("%s: proxies = %v, want the valid ss and the trojan", name, proxies)
+		}
+		if proxies[0]["plugin"] != "shadow-tls" {
+			t.Errorf("%s: plugin = %v", name, proxies[0]["plugin"])
+		}
+		opts, _ := proxies[0]["plugin-opts"].(map[string]any)
+		if opts["host"] != "cdn.example" || opts["version"] != 3 {
+			t.Errorf("%s: plugin-opts = %v", name, opts)
+		}
+		if proxies[1]["name"] != "node-01" {
+			t.Errorf("%s: duplicate name = %v, want node-01", name, proxies[1]["name"])
+		}
 	}
 }

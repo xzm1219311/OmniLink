@@ -8,6 +8,37 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// The bundled offline GeoIP table, loaded once for every card that
+/// needs it. Hand-written providers: no code generation involved.
+final _geoIpCountryDbProvider = FutureProvider<({GeoIpCountryDb? db})>((
+  ref,
+) async {
+  ref.keepAlive();
+  return (db: await loadGeoIpCountryDb());
+});
+
+/// `name -> server` for one profile's own proxies, read from its config
+/// file through the core (`getProfileOutbounds` only carries name and
+/// type, never the server). Keyed by profile and its last update so a
+/// subscription refresh reloads the map instead of serving stale
+/// servers. A config that cannot be read yields an empty map: cards
+/// then simply show no GeoIP country.
+final _profileServerByNameProvider =
+    FutureProvider.family<
+      Map<String, String>,
+      ({int profileId, int updatedMillis})
+    >((ref, key) async {
+      ref.keepAlive();
+      try {
+        final config = await ref
+            .read(coreHandlerProvider)
+            .readConfig(key.profileId);
+        return proxyServerByName(config);
+      } catch (_) {
+        return const {};
+      }
+    });
+
 void selectGroupProxy(
   WidgetRef ref, {
   required String groupName,
@@ -132,9 +163,38 @@ class ProxyCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final measure = globalState.measure;
     final isLoose = type == ProxyCardType.loose;
-    // Stage 4: the node's country, resolved from its name signal
-    // offline (see lib/common/country.dart).
-    final countryCode = countryCodeFromName(proxy.name);
+    // Stage 4: the node's country, resolved offline (see
+    // lib/common/country.dart). What the name itself declares wins;
+    // only a name with no country signal falls back to the GeoIP
+    // country of its server IP. Proxy-provider nodes are excluded:
+    // their definitions are not in the profile config, so a same-named
+    // own proxy must never lend them its server.
+    var countryCode = countryCodeFromName(proxy.name);
+    if (countryCode == null && proxy.providerName == null) {
+      final profile = ref.watch(
+        currentProfileProvider.select(
+          (profile) => profile == null || profile.type == ProfileType.custom
+              ? null
+              : (
+                  id: profile.id,
+                  updatedMillis:
+                      profile.lastUpdateDate?.millisecondsSinceEpoch ?? 0,
+                ),
+        ),
+      );
+      if (profile != null) {
+        final server = ref.watch(
+          _profileServerByNameProvider((
+            profileId: profile.id,
+            updatedMillis: profile.updatedMillis,
+          )).select((state) => state.value?[proxy.name]),
+        );
+        final geoIp = ref.watch(_geoIpCountryDbProvider).value?.db;
+        if (server != null && geoIp != null) {
+          countryCode = geoIp.lookup(server);
+        }
+      }
+    }
     final countrySuffix = countryCode == null
         ? ''
         : ' · ${countryLabel(countryCode)}';

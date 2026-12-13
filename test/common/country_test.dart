@@ -140,4 +140,77 @@ void main() {
       );
     });
   });
+
+  group('proxyServerByName and countryCodeForNodeName', () {
+    final db = GeoIpCountryDb.parse(
+      buildDb([
+        (ip('8.8.8.0'), ip('8.8.8.255'), 'US'),
+        (ip('1.0.0.0'), ip('1.0.0.255'), 'AU'),
+        (ip('192.168.0.0'), ip('192.168.255.255'), 'CN'),
+      ]),
+    );
+    final config = <String, dynamic>{
+      'proxies': [
+        {'name': 'node-1', 'type': 'ss', 'server': '8.8.8.8'},
+        {'name': '🇯🇵 东京', 'type': 'ss', 'server': '8.8.8.8'},
+        {'name': 'dup', 'type': 'ss', 'server': '8.8.8.8'},
+        {'name': 'dup', 'type': 'trojan', 'server': '1.0.0.1'},
+        {'name': 'lan', 'type': 'ss', 'server': '192.168.1.1'},
+        {'name': 'v6', 'type': 'ss', 'server': '2001:db8::1'},
+        {'name': 'domain', 'type': 'ss', 'server': 'cdn.example.com'},
+        {'name': '', 'type': 'ss', 'server': '8.8.8.8'},
+        {'name': 'no-server', 'type': 'ss'},
+        'not-a-map',
+      ],
+      'proxy-providers': {
+        'sub': {'type': 'http', 'url': 'https://example.com/sub'},
+      },
+    };
+
+    test('maps own proxies by name and drops ambiguous duplicates', () {
+      final map = proxyServerByName(config);
+      expect(map['node-1'], '8.8.8.8');
+      expect(map.containsKey('dup'), isFalse);
+      expect(map.containsKey(''), isFalse);
+      expect(map.containsKey('no-server'), isFalse);
+      expect(proxyServerByName(const {}), isEmpty);
+      expect(proxyServerByName(const {'proxies': 'nope'}), isEmpty);
+    });
+
+    test('pure-IP node gets its GeoIP country', () {
+      expect(
+        countryCodeForNodeName(
+          'node-1',
+          serverByName: proxyServerByName(config),
+          geoIp: db,
+        ),
+        'US',
+      );
+    });
+
+    test('a country in the name is never overridden by GeoIP', () {
+      expect(
+        countryCodeForNodeName(
+          '🇯🇵 东京',
+          serverByName: proxyServerByName(config),
+          geoIp: db,
+        ),
+        'JP',
+      );
+    });
+
+    test('duplicate, private, IPv6, domain and unknown nodes stay blank', () {
+      final map = proxyServerByName(config);
+      for (final name in ['dup', 'lan', 'v6', 'domain', 'missing']) {
+        expect(
+          countryCodeForNodeName(name, serverByName: map, geoIp: db),
+          isNull,
+          reason: name,
+        );
+      }
+      expect(db.lookup('192.168.1.1'), isNull);
+      expect(db.lookup('10.0.0.1'), isNull);
+      expect(db.lookup('127.0.0.1'), isNull);
+    });
+  });
 }

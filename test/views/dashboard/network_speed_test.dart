@@ -93,6 +93,8 @@ void main() {
     expect(inTile(upload, 'Total ${_traffic(5120)}'), findsOneWidget);
     expect(inTile(download, '${_traffic(3072)}/s'), findsOneWidget);
     expect(inTile(download, 'Total ${_traffic(6144)}'), findsOneWidget);
+    // The header carries the session total both ways.
+    expect(find.text('Σ ${_traffic(5120 + 6144)}'), findsOneWidget);
     expect(find.textContaining(_traffic(4096)), findsNothing);
 
     await teardownCard(tester);

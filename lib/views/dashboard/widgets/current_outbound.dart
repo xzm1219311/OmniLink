@@ -98,6 +98,7 @@ class _CurrentOutboundCardState extends ConsumerState<CurrentOutboundCard> {
       tween: Tween(end: rootAccess ? 1 : 0),
       duration: context.motionDuration(commonDuration),
       builder: (context, root, child) => DashboardCard(
+        highlight: true,
         padding: EdgeInsets.zero,
         semanticLabel: rootAccess
             ? '${appLocalizations.status} ${appLocalizations.root}'

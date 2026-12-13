@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -10,14 +11,25 @@ import 'print.dart';
 import 'protocol.dart';
 import 'string.dart';
 
+/// The importable text a QR code carries: a subscription URL, one share
+/// link, a whole list of them (one per line, `CRLF` and blank lines
+/// tolerated), the base64 form such a list is usually shipped in, or an
+/// install-config link wrapping a URL. Lists come back normalized to one
+/// link per line so the caller can hand the result straight to the same
+/// import path a pasted link takes. Anything else is not a profile code.
 String? profileUrlFromQrCodes(Iterable<String?> values) {
   for (final value in values) {
     final text = value?.trim();
     if (text == null || text.isEmpty) {
       continue;
     }
-    if (text.isUrl || text.isShareLink) {
-      return text;
+    final lines = _importableLines(text);
+    if (lines != null) {
+      return lines.join('\n');
+    }
+    final decoded = _decodeBase64List(text);
+    if (decoded != null) {
+      return decoded.join('\n');
     }
     final uri = Uri.tryParse(text);
     if (uri == null || !protocolSchemes.contains(uri.scheme)) {
@@ -29,6 +41,46 @@ String? profileUrlFromQrCodes(Iterable<String?> values) {
     }
   }
   return null;
+}
+
+/// The non-blank lines of [text] when every one of them is a share link
+/// or a subscription URL and at least one is a share link (or there is a
+/// single URL); otherwise null, so prose around a link stays rejected
+/// instead of being silently dropped.
+List<String>? _importableLines(String text) {
+  final lines = [
+    for (final line in text.split(RegExp(r'\r\n|\r|\n')))
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+  if (lines.isEmpty) {
+    return null;
+  }
+  if (lines.length == 1 && lines.single.isUrl) {
+    return lines;
+  }
+  final importable = lines.every((line) => line.isShareLink || line.isUrl);
+  final hasShareLink = lines.any((line) => line.isShareLink);
+  return importable && hasShareLink ? lines : null;
+}
+
+/// A base64 blob (standard or URL-safe alphabet, padding optional,
+/// whitespace anywhere) holding an importable list, or null when [text]
+/// is not one. The decoded text must pass the same line check as a plain
+/// list, so arbitrary base64 that happens to decode is still rejected.
+List<String>? _decodeBase64List(String text) {
+  final compact = text.replaceAll(RegExp(r'\s+'), '');
+  if (compact.length < 8 ||
+      !RegExp(r'^[A-Za-z0-9+/\-_]+={0,2}$').hasMatch(compact)) {
+    return null;
+  }
+  try {
+    final normalized = base64.normalize(
+      compact.replaceAll('-', '+').replaceAll('_', '/'),
+    );
+    return _importableLines(utf8.decode(base64.decode(normalized)));
+  } on FormatException {
+    return null;
+  }
 }
 
 String? _installConfigUrl(Uri uri) {

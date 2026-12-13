@@ -325,6 +325,113 @@ void main() {
       expect(await broken.load(), isEmpty);
     });
   });
+  group('rebuildChainsAfterSourceUpdate', () {
+    ChainDefinition chain({
+      required String id,
+      required List<int> sources,
+      int? generatedProfileId,
+      bool needsRebuild = false,
+    }) {
+      return ChainDefinition(
+        id: id,
+        name: '链$id',
+        hops: [
+          for (final source in sources)
+            ChainHop(profileId: source, kind: ChainPoolKind.profileAll),
+        ],
+        generatedProfileId: generatedProfileId,
+        needsRebuild: needsRebuild,
+      );
+    }
+
+    test('live chain regenerates, idle chain is flagged, others untouched',
+        () async {
+      final chains = [
+        chain(
+          id: 'live',
+          sources: [1, 2],
+          generatedProfileId: 99,
+          needsRebuild: true,
+        ),
+        chain(id: 'idle', sources: [1, 3], generatedProfileId: 98),
+        chain(id: 'other', sources: [4, 5], generatedProfileId: 97),
+      ];
+      final materialized = <String>[];
+      List<ChainDefinition>? saved;
+      final report = await rebuildChainsAfterSourceUpdate(
+        chains: chains,
+        updatedProfileId: 1,
+        currentProfileId: 99,
+        materialize: (chain) async {
+          materialized.add(chain.id);
+          return chain;
+        },
+        save: (next) async => saved = next,
+      );
+      expect(materialized, ['live']);
+      expect(report.rebuilt, ['链live']);
+      expect(report.pending, ['链idle']);
+      expect(report.failures, isEmpty);
+      final byId = {for (final item in saved!) item.id: item};
+      expect(byId['live']!.needsRebuild, isFalse);
+      expect(byId['idle']!.needsRebuild, isTrue);
+      expect(byId['other']!.needsRebuild, isFalse);
+    });
+
+    test('failed regeneration keeps the old chain and flags it', () async {
+      final chains = [
+        chain(id: 'live', sources: [1, 2], generatedProfileId: 99),
+      ];
+      List<ChainDefinition>? saved;
+      final report = await rebuildChainsAfterSourceUpdate(
+        chains: chains,
+        updatedProfileId: 2,
+        currentProfileId: 99,
+        materialize: (chain) async =>
+            throw ChainBuildException('第 2 跳没有可用节点，无法生成链。'),
+        save: (next) async => saved = next,
+      );
+      expect(report.rebuilt, isEmpty);
+      expect(report.failures.single.chainName, '链live');
+      expect(report.failures.single.error, contains('没有可用节点'));
+      // The generated profile id survives: the old chain keeps running.
+      expect(saved!.single.generatedProfileId, 99);
+      expect(saved!.single.needsRebuild, isTrue);
+    });
+
+    test('no save when nothing references the updated profile', () async {
+      var saves = 0;
+      final report = await rebuildChainsAfterSourceUpdate(
+        chains: [chain(id: 'a', sources: [4, 5], generatedProfileId: 97)],
+        updatedProfileId: 1,
+        currentProfileId: 97,
+        materialize: (chain) async => chain,
+        save: (_) async => saves++,
+      );
+      expect(saves, 0);
+      expect(report.rebuilt, isEmpty);
+      expect(report.pending, isEmpty);
+    });
+
+    test('a never-enabled chain is only flagged, never materialized',
+        () async {
+      var materialized = false;
+      List<ChainDefinition>? saved;
+      final report = await rebuildChainsAfterSourceUpdate(
+        chains: [chain(id: 'new', sources: [1, 2])],
+        updatedProfileId: 1,
+        currentProfileId: 12345,
+        materialize: (chain) async {
+          materialized = true;
+          return chain;
+        },
+        save: (next) async => saved = next,
+      );
+      expect(materialized, isFalse);
+      expect(report.pending, ['链new']);
+      expect(saved!.single.needsRebuild, isTrue);
+    });
+  });
 }
 
 class _MemoryStore implements ChainKeyValueStore {

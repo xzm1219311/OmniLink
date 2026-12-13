@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/metacubex/mihomo/common/convert"
@@ -25,13 +26,199 @@ func handleEncodeShareLinks(params ProxiesParams) []string {
 func handleDecodeShareLinks(params LinesParams) [][]map[string]any {
 	results := make([][]map[string]any, len(params.Lines))
 	for i, line := range params.Lines {
-		proxies, err := convert.ConvertsV2Ray([]byte(line))
-		if err != nil {
-			proxies = []map[string]any{}
-		}
-		results[i] = proxies
+		results[i] = decodeShareLinkLine(line)
 	}
 	return results
+}
+
+// decodeShareLinkLine converts one link, restoring the SIP002
+// shadow-tls plugin the mihomo converter silently drops (it only knows
+// obfs and v2ray-plugin). A shadow-tls argument that cannot become a
+// mihomo plugin-opts mapping yields no proxy at all rather than a plain
+// ss node that would never connect; the host's import accounting names
+// the reason (shadowTlsPluginError in lib/models/profile.dart mirrors
+// parseShadowTLSPlugin).
+func decodeShareLinkLine(line string) []map[string]any {
+	opts, present, err := parseShadowTLSPlugin(line)
+	if present && err != nil {
+		return []map[string]any{}
+	}
+	proxies, err := convert.ConvertsV2Ray([]byte(line))
+	if err != nil {
+		return []map[string]any{}
+	}
+	if present {
+		for _, proxy := range proxies {
+			if proxy["type"] == "ss" {
+				proxy["plugin"] = "shadow-tls"
+				proxy["plugin-opts"] = opts
+			}
+		}
+	}
+	return proxies
+}
+
+// parseShadowTLSPlugin reads the SIP002 plugin argument of an ss link.
+// present reports whether the plugin is shadow-tls at all; err reports
+// why a shadow-tls argument cannot be converted. Both the percent-
+// encoded form (plugin=shadow-tls%3Bhost%3D...%3Bpassword%3D...) and
+// the raw form (plugin=shadow-tls;host=...;password=...) are accepted,
+// as are SIP002 backslash escapes inside option values.
+func parseShadowTLSPlugin(line string) (map[string]any, bool, error) {
+	scheme, _, found := strings.Cut(line, "://")
+	if !found || !strings.EqualFold(strings.TrimSpace(scheme), "ss") {
+		return nil, false, nil
+	}
+	plugin, found := sip002PluginValue(line)
+	if !found {
+		return nil, false, nil
+	}
+	tokens := splitPluginTokens(plugin)
+	if len(tokens) == 0 || !strings.EqualFold(strings.TrimSpace(tokens[0]), "shadow-tls") {
+		return nil, false, nil
+	}
+	known := map[string]bool{
+		"host": true, "password": true, "version": true,
+		"skip-cert-verify": true, "fingerprint": true, "alpn": true,
+		"name-cert-verify": true,
+	}
+	options := map[string]string{}
+	for _, token := range tokens[1:] {
+		if strings.TrimSpace(token) == "" {
+			continue
+		}
+		equals := indexOfUnescaped(token, '=')
+		if equals <= 0 {
+			return nil, true, fmt.Errorf("shadow-tls plugin option %q has no value", token)
+		}
+		key := strings.ToLower(strings.TrimSpace(token[:equals]))
+		if !known[key] {
+			return nil, true, fmt.Errorf("shadow-tls plugin option %q is not supported", key)
+		}
+		if _, duplicate := options[key]; duplicate {
+			return nil, true, fmt.Errorf("shadow-tls plugin option %q is repeated", key)
+		}
+		options[key] = unescapePluginValue(token[equals+1:])
+	}
+	if options["host"] == "" {
+		return nil, true, fmt.Errorf("shadow-tls plugin has no host")
+	}
+	if options["password"] == "" {
+		return nil, true, fmt.Errorf("shadow-tls plugin has no password")
+	}
+	opts := map[string]any{
+		"host":     options["host"],
+		"password": options["password"],
+	}
+	if raw, ok := options["version"]; ok {
+		version, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err != nil || version < 1 || version > 3 {
+			return nil, true, fmt.Errorf("shadow-tls plugin version %q is not 1, 2 or 3", raw)
+		}
+		opts["version"] = version
+	}
+	if raw, ok := options["skip-cert-verify"]; ok {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "true", "1":
+			opts["skip-cert-verify"] = true
+		case "false", "0":
+			opts["skip-cert-verify"] = false
+		default:
+			return nil, true, fmt.Errorf("shadow-tls plugin skip-cert-verify %q is not a boolean", raw)
+		}
+	}
+	if value := options["fingerprint"]; value != "" {
+		opts["fingerprint"] = value
+	}
+	if value := options["name-cert-verify"]; value != "" {
+		opts["name-cert-verify"] = value
+	}
+	if value := options["alpn"]; value != "" {
+		opts["alpn"] = strings.Split(value, ",")
+	}
+	return opts, true, nil
+}
+
+// sip002PluginValue returns the decoded plugin query value of an ss
+// link. It parses the query by hand because the raw SIP002 form
+// separates plugin options with ";", which url.ParseQuery rejects,
+// losing everything after the plugin name.
+func sip002PluginValue(line string) (string, bool) {
+	body, _, _ := strings.Cut(line, "#")
+	_, query, found := strings.Cut(body, "?")
+	if !found {
+		return "", false
+	}
+	for _, pair := range strings.Split(query, "&") {
+		key, raw, found := strings.Cut(pair, "=")
+		if !found {
+			continue
+		}
+		decodedKey, err := url.QueryUnescape(key)
+		if err != nil || decodedKey != "plugin" {
+			continue
+		}
+		value, err := url.QueryUnescape(raw)
+		if err != nil {
+			// An undecodable value that still names shadow-tls must be
+			// reported as malformed, not vanish.
+			if strings.Contains(strings.ToLower(raw), "shadow-tls") {
+				return "shadow-tls;%invalid-encoding", true
+			}
+			return "", false
+		}
+		return value, true
+	}
+	return "", false
+}
+
+// splitPluginTokens splits a SIP002 plugin argument on unescaped ";".
+func splitPluginTokens(plugin string) []string {
+	tokens := []string{}
+	var current strings.Builder
+	for i := 0; i < len(plugin); i++ {
+		switch {
+		case plugin[i] == '\\' && i+1 < len(plugin):
+			current.WriteByte(plugin[i])
+			i++
+			current.WriteByte(plugin[i])
+		case plugin[i] == ';':
+			tokens = append(tokens, current.String())
+			current.Reset()
+		default:
+			current.WriteByte(plugin[i])
+		}
+	}
+	return append(tokens, current.String())
+}
+
+func indexOfUnescaped(text string, char byte) int {
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\\' {
+			i++
+		} else if text[i] == char {
+			return i
+		}
+	}
+	return -1
+}
+
+// unescapePluginValue resolves the SIP002 backslash escapes of ";",
+// "=" and "\" inside a plugin option value.
+func unescapePluginValue(value string) string {
+	var result strings.Builder
+	for i := 0; i < len(value); i++ {
+		if value[i] == '\\' && i+1 < len(value) {
+			i++
+		}
+		result.WriteByte(value[i])
+	}
+	return result.String()
+}
+
+func escapePluginValue(value string) string {
+	replacer := strings.NewReplacer("\\", "\\\\", ";", "\\;", "=", "\\=")
+	return replacer.Replace(value)
 }
 
 type proxyFields map[string]any
@@ -155,6 +342,28 @@ func encodeShadowsocks(f proxyFields) string {
 		plugin := "v2ray-plugin;mode=" + opts.str("mode") + ";host=" + opts.str("host") + ";path=" + opts.str("path")
 		if opts.flag("tls") {
 			plugin += ";tls"
+		}
+		query.Set("plugin", plugin)
+	case "shadow-tls":
+		if opts.str("host") == "" || opts.str("password") == "" {
+			return ""
+		}
+		plugin := "shadow-tls;host=" + escapePluginValue(opts.str("host")) +
+			";password=" + escapePluginValue(opts.str("password"))
+		if version := opts.str("version"); version != "" {
+			plugin += ";version=" + version
+		}
+		if opts.flag("skip-cert-verify") {
+			plugin += ";skip-cert-verify=true"
+		}
+		if fingerprint := opts.str("fingerprint"); fingerprint != "" {
+			plugin += ";fingerprint=" + escapePluginValue(fingerprint)
+		}
+		if alpn := opts.list("alpn"); len(alpn) > 0 {
+			plugin += ";alpn=" + escapePluginValue(strings.Join(alpn, ","))
+		}
+		if nameCertVerify := opts.str("name-cert-verify"); nameCertVerify != "" {
+			plugin += ";name-cert-verify=" + escapePluginValue(nameCertVerify)
 		}
 		query.Set("plugin", plugin)
 	default:

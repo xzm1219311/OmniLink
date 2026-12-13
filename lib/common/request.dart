@@ -97,6 +97,36 @@ class Request {
     }
   }
 
+  /// POSTs a JSON body through the same proxy routing subscription
+  /// downloads use, so a registration endpoint unreachable directly can
+  /// still be reached through the running node. Any HTTP status is
+  /// returned rather than thrown; transport failures throw. The body is
+  /// never logged: callers may be registering credentials.
+  Future<({int status, Map<String, dynamic> body})> postJsonViaProxy(
+    String url, {
+    required Map<String, String> headers,
+    required Map<String, dynamic> payload,
+  }) async {
+    final response = await _clashDio
+        .postUri<Object?>(
+          Uri.parse(url),
+          data: payload,
+          options: Options(
+            headers: headers,
+            responseType: ResponseType.json,
+            validateStatus: (_) => true,
+          ),
+        )
+        .timeout(downloadTimeoutDuration);
+    final data = response.data;
+    return (
+      status: response.statusCode ?? 0,
+      body: data is Map
+          ? Map<String, dynamic>.from(data)
+          : const <String, dynamic>{},
+    );
+  }
+
   Future<Response<String>> getTextResponseForUrl(String url) async {
     try {
       return await _download<String>(url, ResponseType.plain);

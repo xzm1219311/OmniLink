@@ -114,6 +114,7 @@ class ChainDefinition {
     required this.name,
     required this.hops,
     this.generatedProfileId,
+    this.needsRebuild = false,
   });
 
   factory ChainDefinition.fromJson(Map<String, dynamic> json) {
@@ -126,6 +127,7 @@ class ChainDefinition {
             ChainHop.fromJson(Map<String, dynamic>.from(hop)),
       ],
       generatedProfileId: (json['generatedProfileId'] as num?)?.toInt(),
+      needsRebuild: json['needsRebuild'] == true,
     );
   }
 
@@ -134,11 +136,20 @@ class ChainDefinition {
   final List<ChainHop> hops;
   final int? generatedProfileId;
 
+  /// A source subscription changed (or an automatic rebuild failed) since
+  /// the generated profile was last built. The stale generated profile
+  /// keeps working; the chain is regenerated on next enable.
+  final bool needsRebuild;
+
+  bool usesProfile(int profileId) =>
+      hops.any((hop) => hop.profileId == profileId);
+
   ChainDefinition copyWith({
     String? name,
     List<ChainHop>? hops,
     int? generatedProfileId,
     bool clearGeneratedProfileId = false,
+    bool? needsRebuild,
   }) {
     return ChainDefinition(
       id: id,
@@ -147,6 +158,7 @@ class ChainDefinition {
       generatedProfileId: clearGeneratedProfileId
           ? null
           : generatedProfileId ?? this.generatedProfileId,
+      needsRebuild: needsRebuild ?? this.needsRebuild,
     );
   }
 
@@ -156,6 +168,7 @@ class ChainDefinition {
       'name': name,
       'hops': [for (final hop in hops) hop.toJson()],
       'generatedProfileId': generatedProfileId,
+      'needsRebuild': needsRebuild,
     };
   }
 }
@@ -408,4 +421,99 @@ String resolveChainHopCurrent({
     return groupNow[auto] ?? '';
   }
   return effective;
+}
+
+/// What a source-profile update means for one chain.
+enum ChainRebuildAction {
+  /// The chain is live (its generated profile is current): regenerate and
+  /// hot-switch now.
+  rebuildNow,
+
+  /// The chain is not live: only flag it; it regenerates on next enable.
+  markPending,
+
+  /// The updated profile feeds no hop of this chain.
+  none,
+}
+
+ChainRebuildAction chainRebuildAction({
+  required ChainDefinition chain,
+  required int updatedProfileId,
+  required int? currentProfileId,
+}) {
+  if (!chain.usesProfile(updatedProfileId)) return ChainRebuildAction.none;
+  if (chain.generatedProfileId != null &&
+      chain.generatedProfileId == currentProfileId) {
+    return ChainRebuildAction.rebuildNow;
+  }
+  return ChainRebuildAction.markPending;
+}
+
+/// The outcome of [rebuildChainsAfterSourceUpdate], by chain name.
+typedef ChainRebuildReport = ({
+  List<String> rebuilt,
+  List<String> pending,
+  List<({String chainName, String error})> failures,
+});
+
+/// Reacts to one source profile having been updated: live chains are
+/// regenerated through [materialize] (which returns the chain as updated,
+/// e.g. with its generated profile id), idle chains are flagged
+/// [ChainDefinition.needsRebuild], and the composed list is persisted
+/// through [save] once, only when something changed.
+///
+/// A failed regeneration never breaks the running chain: the old
+/// generated profile is left untouched, the chain is flagged for rebuild
+/// on next enable, and the failure is reported for the caller to surface
+/// or log. [materialize] must therefore build and validate the new config
+/// before replacing the old profile file.
+Future<ChainRebuildReport> rebuildChainsAfterSourceUpdate({
+  required List<ChainDefinition> chains,
+  required int updatedProfileId,
+  required int? currentProfileId,
+  required Future<ChainDefinition> Function(ChainDefinition chain) materialize,
+  required Future<void> Function(List<ChainDefinition> chains) save,
+}) async {
+  final rebuilt = <String>[];
+  final pending = <String>[];
+  final failures = <({String chainName, String error})>[];
+  final next = <ChainDefinition>[];
+  var changed = false;
+  for (final chain in chains) {
+    switch (chainRebuildAction(
+      chain: chain,
+      updatedProfileId: updatedProfileId,
+      currentProfileId: currentProfileId,
+    )) {
+      case ChainRebuildAction.none:
+        next.add(chain);
+      case ChainRebuildAction.markPending:
+        pending.add(chain.name);
+        if (chain.needsRebuild) {
+          next.add(chain);
+        } else {
+          changed = true;
+          next.add(chain.copyWith(needsRebuild: true));
+        }
+      case ChainRebuildAction.rebuildNow:
+        try {
+          final updated = await materialize(chain);
+          rebuilt.add(chain.name);
+          changed = true;
+          next.add(updated.copyWith(needsRebuild: false));
+        } catch (error) {
+          failures.add((chainName: chain.name, error: error.toString()));
+          if (chain.needsRebuild) {
+            next.add(chain);
+          } else {
+            changed = true;
+            next.add(chain.copyWith(needsRebuild: true));
+          }
+        }
+    }
+  }
+  if (changed) {
+    await save(next);
+  }
+  return (rebuilt: rebuilt, pending: pending, failures: failures);
 }

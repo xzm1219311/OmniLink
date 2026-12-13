@@ -208,6 +208,15 @@ class NetworkSpeedCard extends ConsumerWidget {
           DashboardCardHeader(
             glyph: AppGlyphs.speed,
             title: context.appLocalizations.networkSpeed,
+            trailing: [
+              // Session total both ways, beside the per-direction
+              // totals in the tiles below.
+              Text(
+                'Σ ${dashboardTraffic(total.up + total.down)}',
+                maxLines: 1,
+                style: DashboardText.label(context),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           Row(

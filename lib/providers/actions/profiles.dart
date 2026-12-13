@@ -215,6 +215,7 @@ class ProfilesAction extends _$ProfilesAction {
           ),
         );
       }
+      await _rebuildChainsAfterUpdate(profile.id, notify: showLoading);
       _surfaceUriImportSummary(userInitiated: showLoading);
     } finally {
       if (operation != null) {
@@ -267,6 +268,223 @@ class ProfilesAction extends _$ProfilesAction {
       );
     }
     return result.dropped;
+  }
+
+  /// Generates (or regenerates) a chain's profile from the current
+  /// source subscriptions and returns the saved profile with the chain
+  /// as updated. Manual hop locks survive through the same endpoint
+  /// identity reconciliation a subscription update gets. The new config
+  /// is built and validated before the old profile file is replaced, so
+  /// a failure leaves the previous chain config running untouched.
+  Future<({Profile profile, ChainDefinition chain})> materializeChain(
+    ChainDefinition chain, {
+    bool notifyWarnings = false,
+  }) async {
+    final geoDb = await loadGeoIpCountryDb();
+    final pools = <List<Map<String, dynamic>>>[];
+    for (final hop in chain.hops) {
+      final Map<String, dynamic> config;
+      try {
+        config = await _core.readConfig(hop.profileId);
+      } catch (_) {
+        throw MessageException('读取来源订阅失败（订阅 ${hop.profileId}），链未生成。');
+      }
+      pools.add(
+        resolveChainHopPool(
+          config,
+          hop,
+          countryOf: (proxy) => countryCodeForProxy(proxy, geoIp: geoDb),
+        ),
+      );
+    }
+    final result = buildChainConfig(hopPools: pools);
+    final yaml = await encodeYamlTask(result.config);
+    var profile =
+        ref.read(profilesProvider).getProfile(chain.generatedProfileId);
+    final oldConfig = profile != null && profile.selectedMap.isNotEmpty
+        ? await _configSnapshot(profile.id)
+        : null;
+    profile ??= Profile.normal(label: '链式 · ${chain.name}');
+    final saved = await profile.saveFile(
+      utf8.encode(yaml),
+      validate: (path, _) => _core.validateConfig(path),
+    );
+    ref.read(profilesProvider.notifier).put(saved);
+    if (oldConfig != null) {
+      await reconcileProfileSelections(
+        saved.id,
+        oldConfig: oldConfig,
+        notify: notifyWarnings,
+      );
+    }
+    if (result.warnings.isNotEmpty) {
+      final message =
+          '生成链「${chain.name}」时有 ${result.warnings.length} 条提示：'
+          '${result.warnings.join('；')}';
+      if (notifyWarnings) {
+        dialogs.showBanner(message, level: BannerLevel.warning);
+      } else {
+        commonPrint.log(message, logLevel: LogLevel.warning);
+      }
+    }
+    return (
+      profile: saved,
+      chain: chain.copyWith(
+        generatedProfileId: saved.id,
+        needsRebuild: false,
+      ),
+    );
+  }
+
+  bool _chainRebuildRunning = false;
+  final List<({int profileId, bool notify})> _chainRebuildQueue = [];
+
+  /// After a source subscription update: the live chain (if any) is
+  /// regenerated and hot-switched, idle chains are flagged for rebuild
+  /// on next enable. Manual updates surface the outcome; the automatic
+  /// sweep stays silent except in the log. A failed regeneration keeps
+  /// the old chain running. Never throws into the update path.
+  Future<void> _rebuildChainsAfterUpdate(
+    int updatedProfileId, {
+    required bool notify,
+  }) async {
+    _chainRebuildQueue.add((profileId: updatedProfileId, notify: notify));
+    if (_chainRebuildRunning) return;
+    _chainRebuildRunning = true;
+    try {
+      while (_chainRebuildQueue.isNotEmpty) {
+        final job = _chainRebuildQueue.removeAt(0);
+        try {
+          await _rebuildChainsOnce(job.profileId, notify: job.notify);
+        } catch (error) {
+          commonPrint.log(
+            'chain rebuild after profile ${job.profileId} update failed: '
+            '${compactError(error)}',
+            logLevel: LogLevel.warning,
+          );
+        }
+      }
+    } finally {
+      _chainRebuildRunning = false;
+    }
+  }
+
+  Future<void> _rebuildChainsOnce(
+    int updatedProfileId, {
+    required bool notify,
+  }) async {
+    final repository = ChainRepository();
+    final chains = await repository.load();
+    if (chains.isEmpty) return;
+    final report = await rebuildChainsAfterSourceUpdate(
+      chains: chains,
+      updatedProfileId: updatedProfileId,
+      currentProfileId: ref.read(currentProfileIdProvider),
+      materialize: (chain) async =>
+          (await materializeChain(chain, notifyWarnings: notify)).chain,
+      save: repository.save,
+    );
+    if (report.rebuilt.isNotEmpty) {
+      // The regenerated chain is the current profile by construction;
+      // re-apply so the core picks the new nodes up without a restart.
+      ref
+          .read(setupActionProvider.notifier)
+          .applyProfileDebounce(force: true);
+      commonPrint.log(
+        'chain(s) rebuilt after subscription update: '
+        '${report.rebuilt.join(', ')}',
+      );
+      if (notify) {
+        dialogs.showBanner('链「${report.rebuilt.join('、')}」已按最新订阅自动重建。');
+      }
+    }
+    for (final failure in report.failures) {
+      commonPrint.log(
+        'chain "${failure.chainName}" rebuild failed, old chain kept: '
+        '${failure.error}',
+        logLevel: LogLevel.warning,
+      );
+      if (notify) {
+        dialogs.showBanner(
+          '链「${failure.chainName}」自动重建失败，已保留旧链继续使用：${failure.error}',
+          level: BannerLevel.error,
+        );
+      }
+    }
+  }
+
+  Future<WarpState> warpState() => WarpRepository().load();
+
+  /// The built-in WARP switch. First enable registers a free WARP device
+  /// (keys generated locally, account kept in local storage only) and
+  /// materializes it as a profile, which is what puts the WARP node
+  /// into the chain pool as a selectable hop source. Disabling removes
+  /// that profile but keeps the account, so re-enabling never
+  /// re-registers; it refuses while a chain still references the node.
+  /// Throws [MessageException] with a retryable, user-facing message.
+  Future<WarpState> setWarpEnabled(bool enabled) async {
+    final repository = WarpRepository();
+    final state = await repository.load();
+    if (!enabled) {
+      final profileId = state.profileId;
+      if (profileId != null) {
+        final users = [
+          for (final chain in await ChainRepository().load())
+            if (chain.usesProfile(profileId)) chain.name,
+        ];
+        if (users.isNotEmpty) {
+          throw MessageException(
+            '链「${users.join('、')}」正在使用内置 WARP，先把这些链的跳改掉再关闭。',
+          );
+        }
+        if (ref.read(profilesProvider).getProfile(profileId) != null) {
+          await deleteProfile(profileId);
+        }
+      }
+      final next = state.copyWith(enabled: false, clearProfileId: true);
+      await repository.save(next);
+      return next;
+    }
+    final WarpAccount account;
+    final storedAccount = state.account;
+    if (storedAccount == null || !storedAccount.isUsable) {
+      try {
+        account = await registerWarpAccount(
+          transport: (url, headers, payload) => request.postJsonViaProxy(
+            url.toString(),
+            headers: headers,
+            payload: payload,
+          ),
+        );
+      } on WarpException catch (error) {
+        throw MessageException(error.message);
+      }
+      // Persist the account before materializing: a later failure must
+      // not strand a registered device and force a second registration.
+      await repository.save(state.copyWith(account: account));
+    } else {
+      account = storedAccount;
+    }
+    final yaml = await encodeYamlTask(warpProfileConfig(account));
+    final existing = ref.read(profilesProvider).getProfile(state.profileId);
+    final profile = existing ?? Profile.normal(label: warpProfileLabel);
+    final Profile saved;
+    try {
+      saved = await profile.saveFile(
+        utf8.encode(yaml),
+        validate: (path, _) => _core.validateConfig(path),
+      );
+    } catch (error) {
+      throw MessageException('内置 WARP 配置未通过内核校验，可重试：${compactError(error)}');
+    }
+    ref.read(profilesProvider.notifier).put(saved);
+    final next = WarpState(
+      enabled: true,
+      account: account,
+      profileId: saved.id,
+    );
+    await repository.save(next);
+    return next;
   }
 
   Future<void> addProfileFormFile() async {
@@ -439,19 +657,63 @@ class ProfilesAction extends _$ProfilesAction {
     String? label,
     String ageSecretKey = '',
   }) async {
+    final text = link.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    // A scanned code (or a paste) may carry a whole list instead of one
+    // link: several share links, one per line, or the base64 form of
+    // such a list. Those take the same import path as a batch of links
+    // instead of being mistaken for one subscription URL.
+    final lines = extractUriListLines(text);
+    final decodedSingle =
+        lines != null &&
+        lines.length == 1 &&
+        (lines.single.isShareLink || lines.single.isUrl) &&
+        !text.isShareLink &&
+        !text.isUrl;
+    // A list with a stray unreadable line still imports through the
+    // share-link path, which reports the line it skipped; only a list
+    // mixing subscription URLs in has to be all-importable, since the
+    // batch path would otherwise take the stray line for a URL.
+    final isList =
+        lines != null &&
+        lines.any((line) => line.isShareLink) &&
+        (decodedSingle ||
+            (lines.length > 1 &&
+                (!lines.any((line) => line.isUrl) ||
+                    lines.every((line) => line.isShareLink || line.isUrl))));
+    if (lines != null && isList) {
+      if (!lines.any((line) => line.isUrl)) {
+        _showProfiles();
+        final profile = await globalState.loadingRun(
+          tag: LoadingTag.profiles,
+          () => _fromShareLinks(Profile.normal(label: label), lines),
+          title: currentAppLocalizations.addProfile,
+        );
+        if (profile != null) {
+          putProfile(profile);
+          _surfaceUriImportSummary(userInitiated: true);
+        }
+      } else {
+        await addProfilesFromLinks(lines);
+      }
+      return;
+    }
+    final single = decodedSingle ? lines!.single : text;
     _showProfiles();
-    final insecureOnce = !link.isShareLink && isInsecureHttpUrl(link);
+    final insecureOnce = !single.isShareLink && isInsecureHttpUrl(single);
     if (insecureOnce && !await _confirmInsecureHttpImport()) {
       return;
     }
     final profile = await globalState.loadingRun(
       tag: LoadingTag.profiles,
-      () => link.isShareLink
-          ? _fromShareLinks(Profile.normal(label: label), [link])
+      () => single.isShareLink
+          ? _fromShareLinks(Profile.normal(label: label), [single])
           : _withAgeSecretKey(
               Profile.normal(
                 label: label,
-                url: link,
+                url: single,
               ).copyWith(ageSecretKey: ageSecretKey),
               insecureOnce ? _downloadOnce : _download,
             ),

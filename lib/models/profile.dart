@@ -682,7 +682,13 @@ List<String>? extractUriListLines(String content) {
   if (!text.contains('://')) {
     final compact = text.replaceAll(RegExp(r'\s+'), '');
     try {
-      final decoded = utf8.decode(base64.decode(base64.normalize(compact)));
+      final decoded = utf8.decode(
+        base64.decode(
+          base64.normalize(
+            compact.replaceAll('-', '+').replaceAll('_', '/'),
+          ),
+        ),
+      );
       if (!decoded.contains('://')) return null;
       text = decoded;
     } on FormatException {
@@ -694,6 +700,150 @@ List<String>? extractUriListLines(String content) {
       if (line.trim().isNotEmpty) line.trim(),
   ];
   return lines.any((line) => line.contains('://')) ? lines : null;
+}
+
+/// Why the SIP002 `plugin=shadow-tls;...` argument of an ss link cannot
+/// be turned into the mihomo `plugin: shadow-tls` configuration, or null
+/// when the line carries no shadow-tls plugin or a usable one. The core
+/// converter silently drops plugins it does not know, so this check is
+/// what keeps a malformed shadow-tls link from importing as a plain ss
+/// node that would never connect; the conversion itself happens in the
+/// core (`core/share_link.go`), whose parser mirrors these rules.
+String? shadowTlsPluginError(String line) {
+  if (uriLinkScheme(line) != 'ss') return null;
+  final plugin = _sip002PluginValue(line);
+  if (plugin == null) return null;
+  final tokens = _splitPluginTokens(plugin);
+  if (tokens.isEmpty || tokens.first.trim().toLowerCase() != 'shadow-tls') {
+    return null;
+  }
+  const known = {
+    'host',
+    'password',
+    'version',
+    'skip-cert-verify',
+    'fingerprint',
+    'alpn',
+    'name-cert-verify',
+  };
+  final options = <String, String>{};
+  for (final token in tokens.skip(1)) {
+    if (token.trim().isEmpty) continue;
+    final equals = _indexOfUnescaped(token, '=');
+    if (equals <= 0) {
+      return 'shadow-tls 插件参数格式错误';
+    }
+    final key = token.substring(0, equals).trim().toLowerCase();
+    final value = _unescapePluginValue(token.substring(equals + 1));
+    if (!known.contains(key)) {
+      return 'shadow-tls 插件参数不支持（$key）';
+    }
+    if (options.containsKey(key)) {
+      return 'shadow-tls 插件参数重复（$key）';
+    }
+    options[key] = value;
+  }
+  if ((options['host'] ?? '').isEmpty) {
+    return 'shadow-tls 插件缺少 host 参数';
+  }
+  if ((options['password'] ?? '').isEmpty) {
+    return 'shadow-tls 插件缺少 password 参数';
+  }
+  final version = options['version'];
+  if (version != null && !const {'1', '2', '3'}.contains(version.trim())) {
+    return 'shadow-tls 插件 version 只支持 1、2、3（$version）';
+  }
+  final skipCertVerify = options['skip-cert-verify'];
+  if (skipCertVerify != null &&
+      !const {'true', 'false', '1', '0'}.contains(
+        skipCertVerify.trim().toLowerCase(),
+      )) {
+    return 'shadow-tls 插件 skip-cert-verify 不是布尔值（$skipCertVerify）';
+  }
+  return null;
+}
+
+/// The decoded `plugin` query value of an ss link, or null when it has
+/// none. Parsed by hand because the raw SIP002 form separates plugin
+/// options with `;`, which query parsers treat as a pair separator and
+/// would lose everything after the plugin name.
+String? _sip002PluginValue(String line) {
+  final hash = line.indexOf('#');
+  final body = hash == -1 ? line : line.substring(0, hash);
+  final question = body.indexOf('?');
+  if (question == -1) return null;
+  for (final pair in body.substring(question + 1).split('&')) {
+    final equals = pair.indexOf('=');
+    if (equals <= 0) continue;
+    final String key;
+    try {
+      key = Uri.decodeQueryComponent(pair.substring(0, equals));
+    } on FormatException {
+      continue;
+    } on ArgumentError {
+      continue;
+    }
+    if (key != 'plugin') continue;
+    final raw = pair.substring(equals + 1);
+    try {
+      return Uri.decodeQueryComponent(raw);
+    } on FormatException {
+      // An undecodable value that still names shadow-tls must surface as
+      // a malformed shadow-tls plugin, not vanish.
+      return raw.toLowerCase().contains('shadow-tls')
+          ? 'shadow-tls;%invalid-encoding'
+          : null;
+    } on ArgumentError {
+      return raw.toLowerCase().contains('shadow-tls')
+          ? 'shadow-tls;%invalid-encoding'
+          : null;
+    }
+  }
+  return null;
+}
+
+/// Splits a SIP002 plugin argument on unescaped `;`.
+List<String> _splitPluginTokens(String plugin) {
+  final tokens = <String>[];
+  final current = StringBuffer();
+  for (var i = 0; i < plugin.length; i++) {
+    final char = plugin[i];
+    if (char == '\\' && i + 1 < plugin.length) {
+      current.write(char);
+      current.write(plugin[++i]);
+    } else if (char == ';') {
+      tokens.add(current.toString());
+      current.clear();
+    } else {
+      current.write(char);
+    }
+  }
+  tokens.add(current.toString());
+  return tokens;
+}
+
+int _indexOfUnescaped(String text, String char) {
+  for (var i = 0; i < text.length; i++) {
+    if (text[i] == '\\') {
+      i++;
+    } else if (text[i] == char) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/// SIP002 escapes `;`, `=` and `\` inside plugin option values.
+String _unescapePluginValue(String value) {
+  final result = StringBuffer();
+  for (var i = 0; i < value.length; i++) {
+    if (value[i] == '\\' && i + 1 < value.length) {
+      result.write(value[++i]);
+    } else {
+      result.write(value[i]);
+    }
+  }
+  return result.toString();
 }
 
 /// Accounts for one URI import attempt. Lines whose scheme the core
@@ -725,6 +875,11 @@ Future<UriImportAnalysis> analyzeUriImport(
     }
     if (uriImportUnsupportedSchemes.contains(scheme)) {
       unsupportedByType.update(scheme, (value) => value + 1, ifAbsent: () => 1);
+      continue;
+    }
+    final pluginError = shadowTlsPluginError(line);
+    if (pluginError != null) {
+      skipByIndex[index] = (item: line, reason: pluginError);
       continue;
     }
     decodable.add(line);

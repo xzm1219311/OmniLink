@@ -95,9 +95,36 @@ class _Destination extends StatelessWidget {
                       child: Transform.scale(
                         scaleX: t,
                         child: DecoratedBox(
+                          // A filled gradient pill with a real rim:
+                          // the fill and the border are painted by
+                          // the same decoration, so the outline can
+                          // never be dropped the way a transparent
+                          // Material indicator drops its shape side.
                           decoration: ShapeDecoration(
-                            color: floating.next.colorOf(colorScheme),
-                            shape: AppShape.full,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color.alphaBlend(
+                                  colorScheme.primary.withValues(alpha: 0.28),
+                                  floating.next.colorOf(colorScheme),
+                                ),
+                                Color.alphaBlend(
+                                  colorScheme.tertiary.withValues(
+                                    alpha: 0.20,
+                                  ),
+                                  floating.next.colorOf(colorScheme),
+                                ),
+                              ],
+                            ),
+                            shape: AppShape.full.copyWith(
+                              side: BorderSide(
+                                color: colorScheme.primary.withValues(
+                                  alpha: 0.45,
+                                ),
+                                width: 1,
+                              ),
+                            ),
                           ),
                           child: const SizedBox.expand(),
                         ),

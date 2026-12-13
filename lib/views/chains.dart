@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -53,6 +52,8 @@ class ChainsView extends ConsumerStatefulWidget {
 class _ChainsViewState extends ConsumerState<ChainsView> {
   final _repository = ChainRepository();
   List<ChainDefinition> _chains = const [];
+  WarpState _warp = const WarpState();
+  bool _warpBusy = false;
   final Map<String, String> _testResults = {};
   bool _loaded = false;
   GeoIpCountryDb? _geoDb;
@@ -70,11 +71,38 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
 
   Future<void> _load() async {
     final chains = await _repository.load();
+    final warp = await ref.read(profilesActionProvider.notifier).warpState();
     if (!mounted) return;
     setState(() {
       _chains = chains;
+      _warp = warp;
       _loaded = true;
     });
+  }
+
+  Future<void> _setWarp(bool enabled) async {
+    if (_warpBusy) return;
+    setState(() => _warpBusy = true);
+    try {
+      final warp = await globalState.loadingRun(
+        () => ref.read(profilesActionProvider.notifier).setWarpEnabled(enabled),
+        tag: LoadingTag.profiles,
+        title: '内置 WARP',
+      );
+      if (!mounted) return;
+      if (warp != null) {
+        setState(() => _warp = warp);
+        dialogs.showBanner(
+          enabled
+              ? '内置 WARP 已开启：建链时选来源订阅「$warpProfileLabel」即可把 WARP 作为一跳。'
+              : '内置 WARP 已关闭（账号保留，再次开启无需重新注册）。',
+        );
+      }
+    } catch (error) {
+      dialogs.showBanner(error.toString(), level: BannerLevel.error);
+    } finally {
+      if (mounted) setState(() => _warpBusy = false);
+    }
   }
 
   Future<void> _save(List<ChainDefinition> chains) async {
@@ -133,58 +161,14 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
   }
 
   /// Generates (or regenerates) the chain's profile from the current
-  /// source subscriptions. Selections on the generated profile are
-  /// reconciled by endpoint identity, as with a subscription update.
+  /// source subscriptions. Enabling always materializes, which is also
+  /// how a chain flagged 待重建 after a source update gets regenerated.
   Future<Profile> _materialize(ChainDefinition chain) async {
-    final core = ref.read(coreHandlerProvider);
-    final pools = <List<Map<String, dynamic>>>[];
-    for (final hop in chain.hops) {
-      final Map<String, dynamic> config;
-      try {
-        config = await core.readConfig(hop.profileId);
-      } catch (_) {
-        throw MessageException('读取来源订阅失败（订阅 ${hop.profileId}），链未生成。');
-      }
-      pools.add(
-        resolveChainHopPool(
-          config,
-          hop,
-          countryOf: (proxy) => chainCountryOf(proxy, geoIp: _geoDb),
-        ),
-      );
-    }
-    final result = buildChainConfig(hopPools: pools);
-    final yaml = await encodeYamlTask(result.config);
-    var profile = ref.read(profilesProvider).getProfile(chain.generatedProfileId);
-    Map<String, dynamic>? oldConfig;
-    if (profile != null && profile.selectedMap.isNotEmpty) {
-      try {
-        oldConfig = await core.readConfig(profile.id);
-      } catch (_) {
-        oldConfig = null;
-      }
-    }
-    profile ??= Profile.normal(label: '链式 · ${chain.name}');
-    final saved = await profile.saveFile(
-      utf8.encode(yaml),
-      validate: (path, _) => core.validateConfig(path),
-    );
-    ref.read(profilesProvider.notifier).put(saved);
-    if (saved.id != chain.generatedProfileId) {
-      await _replaceChain(chain.copyWith(generatedProfileId: saved.id));
-    }
-    if (oldConfig != null) {
-      await ref
-          .read(profilesActionProvider.notifier)
-          .reconcileProfileSelections(saved.id, oldConfig: oldConfig, notify: true);
-    }
-    if (result.warnings.isNotEmpty) {
-      dialogs.showBanner(
-        '生成链时有 ${result.warnings.length} 条提示：${result.warnings.join('；')}',
-        level: BannerLevel.warning,
-      );
-    }
-    return saved;
+    final result = await ref
+        .read(profilesActionProvider.notifier)
+        .materializeChain(chain, notifyWarnings: true);
+    await _replaceChain(result.chain);
+    return result.profile;
   }
 
   Future<void> _runGuarded(Future<void> Function() task) async {
@@ -273,6 +257,18 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
       title: '链式代理',
       body: ListView(
         children: [
+          ListItem.toggle(
+            title: const Text('内置 WARP'),
+            subtitle: Text(
+              _warpBusy
+                  ? '处理中…（首次开启需向 Cloudflare 注册，稍等）'
+                  : _warp.enabled
+                      ? '已开启 · 来源订阅「$warpProfileLabel」可作为链的一跳'
+                      : '免费 WireGuard 出口 · 首次开启自动注册，可作为链的一跳',
+            ),
+            value: _warp.enabled,
+            onChanged: _warpBusy ? null : _setWarp,
+          ),
           ListItem(
             title: const Text('新建链'),
             subtitle: const Text('2–5 跳，每跳自动选最佳节点，也可手动锁定'),
@@ -283,7 +279,8 @@ class _ChainsViewState extends ConsumerState<ChainsView> {
           for (final chain in _chains) ...[
             _sectionTitle(
               '链「${chain.name}」· ${chain.hops.length} 跳'
-              '${chain.generatedProfileId == currentProfileId ? ' · 使用中' : ''}',
+              '${chain.generatedProfileId == currentProfileId ? ' · 使用中' : ''}'
+              '${chain.needsRebuild && chain.generatedProfileId != currentProfileId ? ' · 来源已更新，启用时自动重建' : ''}',
             ),
             for (var i = 0; i < chain.hops.length; i++)
               ListItem(

@@ -110,12 +110,16 @@ void main() {
               chains: const ['Tokyo 01', 'Auto'],
               rule: 'Match',
               rulePayload: '',
+              ruleIndex: 3,
             ),
           ),
         ),
       ),
     );
 
+    // The matched rule carries its list position and routed policy.
+    expect(find.text('#3'), findsOneWidget);
+    expect(find.text('→ Auto'), findsOneWidget);
     expect(
       tester.widget<Text>(find.text('38 ms')).style?.fontFeatures,
       contains(const FontFeature.tabularFigures()),

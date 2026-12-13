@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
@@ -198,6 +199,66 @@ void main() {
       );
       expect(container.read(profilesProvider), isEmpty);
       verifyNever(() => core.validateConfig(any()));
+    });
+  });
+
+  group('addProfileFromLink with a scanned list', () {
+    const links = [
+      'vless://id@hk.example.com:443#HK',
+      'trojan://pass@hk2.example.com:443#HK2',
+    ];
+
+    void decodesList() {
+      when(() => core.decodeShareLinks(links)).thenAnswer(
+        (_) async => [
+          [
+            {'name': 'HK', 'type': 'vless', 'server': 'hk.example.com'},
+          ],
+          [
+            {'name': 'HK2', 'type': 'trojan', 'server': 'hk2.example.com'},
+          ],
+        ],
+      );
+    }
+
+    test('imports a multi-line list with CRLF and blank lines', () async {
+      decodesList();
+
+      await container
+          .read(profilesActionProvider.notifier)
+          .addProfileFromLink('  ${links[0]}\r\n\r\n${links[1]}  \r\n');
+
+      final profile = container.read(profilesProvider).single;
+      expect(profile.type, ProfileType.file);
+      expect(
+        [for (final proxy in await savedProxies(profile)) proxy['name']],
+        ['HK', 'HK2'],
+      );
+      verify(() => core.decodeShareLinks(links)).called(1);
+    });
+
+    test('imports a base64 list through the same path', () async {
+      decodesList();
+      final encoded = base64.encode(utf8.encode(links.join('\n')));
+
+      await container
+          .read(profilesActionProvider.notifier)
+          .addProfileFromLink(encoded);
+
+      final profile = container.read(profilesProvider).single;
+      expect(
+        [for (final proxy in await savedProxies(profile)) proxy['name']],
+        ['HK', 'HK2'],
+      );
+      verify(() => core.decodeShareLinks(links)).called(1);
+    });
+
+    test('empty input adds nothing and never reaches the core', () async {
+      await container
+          .read(profilesActionProvider.notifier)
+          .addProfileFromLink('  \r\n ');
+      expect(container.read(profilesProvider), isEmpty);
+      verifyNever(() => core.decodeShareLinks(any()));
     });
   });
 

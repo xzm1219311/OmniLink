@@ -254,7 +254,8 @@ void main() {
       ]);
     });
 
-    test('consent saved before the disclaimer was versioned asks again', () {
+    test('consent saved before the disclaimer was versioned keeps the '
+        'stored key at its default', () {
       final restored = AppSettingProps.fromJson({'disclaimerAccepted': true});
       expect(restored.acceptedDisclaimerVersion, lessThan(disclaimerVersion));
     });

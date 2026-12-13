@@ -139,15 +139,32 @@ class _BrandHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
     return Row(
       children: [
-        ClipRSuperellipse(
-          borderRadius: AppRadius.md,
-          child: Image.asset(
-            'assets/images/cyrene_icon.png',
-            width: 40,
-            height: 40,
-            fit: BoxFit.cover,
+        // A static radial glow behind the artwork: the pink-purple
+        // halo without a backdrop blur over scrolling content.
+        DecoratedBox(
+          decoration: ShapeDecoration(
+            gradient: RadialGradient(
+              colors: [
+                colorScheme.primary.withValues(alpha: 0.35),
+                colorScheme.tertiary.withValues(alpha: 0),
+              ],
+            ),
+            shape: AppShape.all(20),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: ClipRSuperellipse(
+              borderRadius: AppRadius.md,
+              child: Image.asset(
+                'assets/images/cyrene_icon.png',
+                width: 40,
+                height: 40,
+                fit: BoxFit.cover,
+              ),
+            ),
           ),
         ),
         const SizedBox(width: 10),
@@ -238,6 +255,10 @@ class _DesktopDashboard extends StatelessWidget {
                 sized(
                   topHeight,
                   const RepaintBoundary(child: CurrentOutboundCard()),
+                ),
+                sized(
+                  summaryHeight,
+                  const RepaintBoundary(child: ChainEntryCard()),
                 ),
                 sized(
                   topHeight,
@@ -391,6 +412,41 @@ class _MobileDashboard extends ConsumerWidget {
                 onDone: onDone,
               );
             }
+            // B-tier home order, whatever order the editor saved: the
+            // connection card first, the chain entry right under it,
+            // then the rest as saved — with the profile and proxy-group
+            // cards merged into one subscription/nodes entry at the
+            // position of whichever came first. The editor still edits
+            // the saved list itself; only this rendering is reorganized.
+            final ordered = [
+              if (widgets.contains(DashboardWidget.currentOutbound))
+                DashboardWidget.currentOutbound,
+              for (final widget in widgets)
+                if (widget != DashboardWidget.currentOutbound) widget,
+            ];
+            final mergeEntries =
+                ordered.contains(DashboardWidget.profiles) &&
+                ordered.contains(DashboardWidget.proxyGroups);
+            var mergedShown = false;
+            final cards = <(GlobalKey?, Widget)>[];
+            for (final widget in ordered) {
+              if (mergeEntries &&
+                  (widget == DashboardWidget.profiles ||
+                      widget == DashboardWidget.proxyGroups)) {
+                if (!mergedShown) {
+                  mergedShown = true;
+                  cards.add((null, const SubscriptionNodesCard()));
+                }
+                continue;
+              }
+              cards.add((cardKeyOf(widget), widget.card));
+              if (widget == DashboardWidget.currentOutbound) {
+                cards.add((null, const ChainEntryCard()));
+              }
+            }
+            if (!ordered.contains(DashboardWidget.currentOutbound)) {
+              cards.insert(0, (null, const ChainEntryCard()));
+            }
             return SliverPadding(
               padding: EdgeInsets.fromLTRB(side, top, side, bottom),
               // A lazy list estimates the cards it has not laid out from the
@@ -401,12 +457,9 @@ class _MobileDashboard extends ConsumerWidget {
                   spacing: gap,
                   children: [
                     const _BrandHeader(),
-                    for (final widget in widgets)
+                    for (final (key, card) in cards)
                       _OnScreen(
-                        child: RepaintBoundary(
-                          key: cardKeyOf(widget),
-                          child: widget.card,
-                        ),
+                        child: RepaintBoundary(key: key, child: card),
                       ),
                   ],
                 ),

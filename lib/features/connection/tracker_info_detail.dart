@@ -61,6 +61,15 @@ class TrackerPathSection extends ConsumerWidget {
           mark: hops.isEmpty ? RailMark.end : RailMark.step,
           title: trackerRuleLine(appLocalizations, trackerInfo),
           subtitle: appLocalizations.rule,
+          // The matched rule at a glance: where it sits in the rule
+          // list and the policy it routed to (the outermost chain
+          // hop), before the hop-by-hop path below.
+          labels: [
+            if (trackerInfo.ruleIndex case final ruleIndex?)
+              RecordLabel(label: '#$ruleIndex'),
+            if (trackerInfo.chains.isNotEmpty)
+              RecordLabel(label: '→ ${trackerInfo.chains.last}'),
+          ],
         ),
         for (final (step, (index, name)) in hops.indexed)
           if (groups.getGroup(name) case final group?)
