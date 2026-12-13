@@ -24,10 +24,14 @@ const baselineDnsOverrideKeys = {
   DnsOverrideKey.enable,
   DnsOverrideKey.enhancedMode,
   DnsOverrideKey.nameserver,
+  DnsOverrideKey.ipv6,
+  DnsOverrideKey.fakeIpRange6,
 };
 const baselineDns = Dns(
   enable: true,
   enhancedMode: DnsMode.fakeIp,
+  ipv6: true,
+  fakeIpRange6: 'fdfe:dcba:9876::1/64',
   nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
 );
 const defaultGeoXUrl = {
@@ -2145,7 +2149,7 @@ abstract class PatchClashConfig with _$PatchClashConfig {
     @Default(Mode.rule) Mode mode,
     @Default(false) @JsonKey(name: 'allow-lan') bool allowLan,
     @Default(LogLevel.error) @JsonKey(name: 'log-level') LogLevel logLevel,
-    @Default(false) bool ipv6,
+    @Default(true) bool ipv6,
     @Default(FindProcessMode.strict)
     @JsonKey(
       name: 'find-process-mode',

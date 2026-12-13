@@ -806,7 +806,7 @@ void main() {
         GeneralOverrideKey.geodataLoader,
       });
       expect(config.tcpConcurrent, false);
-      expect(config.ipv6, false);
+      expect(config.ipv6, true);
       expect(config.unifiedDelay, true);
     });
 

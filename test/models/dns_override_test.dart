@@ -190,6 +190,8 @@ void main() {
         'enable': true,
         'enhanced-mode': 'fake-ip',
         'nameserver': baselineDns.nameserver,
+        'ipv6': true,
+        'fake-ip-range6': 'fdfe:dcba:9876::1/64',
       });
     });
 

@@ -91,7 +91,7 @@ class Migration {
 
   /// One-off setting changes for upgrades, apart from [currentVersion], which
   /// backups carry and an older app refuses when it is newer than its own.
-  static const upgradeVersion = 6;
+  static const upgradeVersion = 7;
 
   static const Map<int, Config Function(Config config)> _upgrades = {
     1: _resetThemeColors,
@@ -100,6 +100,7 @@ class Migration {
     4: _turnOffSidebarBlur,
     5: _fixFormerDefaultHosts,
     6: _enableIpv6Tun,
+    7: _enableIpv6CoreAndDns,
   };
 
   Future<Config> run() async {
@@ -304,3 +305,29 @@ final migration = Migration(store: const _AppMigrationStore());
 // off default, so flip it once; the switch stays available afterwards.
 Config _enableIpv6Tun(Config config) =>
     config.copyWith(vpnProps: config.vpnProps.copyWith(ipv6: true));
+
+// The core's general ipv6 switch was stored off and forced over every
+// profile, which strips the TUN IPv6 address and the fake-ip v6 pool
+// even with the VPN IPv6 route on; DNS likewise answered A only.
+// Flip both once, keeping the override keys so the values are emitted.
+Config _enableIpv6CoreAndDns(Config config) {
+  final patch = config.patchClashConfig;
+  final dns = patch.dns;
+  return config.copyWith(
+    patchClashConfig: patch.copyWith(
+      ipv6: true,
+      generalOverrideKeys: {...patch.generalOverrideKeys, GeneralOverrideKey.ipv6},
+      dns: dns.copyWith(
+        ipv6: true,
+        fakeIpRange6: dns.fakeIpRange6.isEmpty
+            ? 'fdfe:dcba:9876::1/64'
+            : dns.fakeIpRange6,
+      ),
+      dnsOverrideKeys: {
+        ...patch.dnsOverrideKeys,
+        DnsOverrideKey.ipv6,
+        DnsOverrideKey.fakeIpRange6,
+      },
+    ),
+  );
+}

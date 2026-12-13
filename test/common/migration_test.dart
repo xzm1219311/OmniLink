@@ -367,6 +367,43 @@ void main() {
         expect(await upgrade(6), isFalse);
       });
 
+      test('enables core and DNS IPv6 stored off, once', () async {
+        Future<Config> upgrade(int from) async {
+          final configMap = _createConfigMap()
+            ..['patchClashConfig'] = {
+              'ipv6': false,
+              'general-override-keys': ['ipv6'],
+              'dns': {'ipv6': false},
+              'dns-override-keys': ['ipv6'],
+            };
+          final store = _FakeMigrationStore(
+            configMap: configMap,
+            version: Migration.currentVersion,
+            upgradeVersion: from,
+          );
+          return Migration(store: store).run();
+        }
+
+        final fixed = await upgrade(6);
+        expect(fixed.patchClashConfig.ipv6, isTrue);
+        expect(fixed.patchClashConfig.dns.ipv6, isTrue);
+        expect(
+          fixed.patchClashConfig.dns.fakeIpRange6,
+          'fdfe:dcba:9876::1/64',
+        );
+        expect(
+          fixed.patchClashConfig.generalOverrideKeys,
+          contains(GeneralOverrideKey.ipv6),
+        );
+        expect(
+          fixed.patchClashConfig.dnsOverrideKeys,
+          containsAll([DnsOverrideKey.ipv6, DnsOverrideKey.fakeIpRange6]),
+        );
+        final kept = await upgrade(7);
+        expect(kept.patchClashConfig.ipv6, isFalse);
+        expect(kept.patchClashConfig.dns.ipv6, isFalse);
+      });
+
       test('replaces each list\'s own former defaults only, keeping the rest '
           'of it as it was', () async {
         final configMap = _createConfigMap()
