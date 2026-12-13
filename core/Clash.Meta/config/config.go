@@ -978,11 +978,28 @@ func parseProxies(cfg *RawConfig) (proxies map[string]C.Proxy, providersMap map[
 	providersMap[provider.ReservedName] = pd
 
 	if !hasGlobal {
+		// proxyList starts with DIRECT/REJECT, so a selector left on its
+		// first member would send global mode straight out the local
+		// network. Default to the chain exit when the config carries
+		// one, else the first defined group, else the first proxy.
+		defaultSelected := ""
+		for _, name := range proxyList {
+			if name == "CHAIN-OUT" {
+				defaultSelected = name
+				break
+			}
+		}
+		if defaultSelected == "" && len(groupsConfig) > 0 {
+			defaultSelected, _ = groupsConfig[0]["name"].(string)
+		}
+		if defaultSelected == "" && len(AllProxies) > 0 {
+			defaultSelected = AllProxies[0]
+		}
 		global, err := outboundgroup.NewSelector(
 			outboundgroup.GroupCommonOption{
 				Name: "GLOBAL",
 			},
-			outboundgroup.SelectorOption{},
+			outboundgroup.SelectorOption{DefaultSelected: defaultSelected},
 			proxies["COMPATIBLE"],
 			[]P.ProxyProvider{pd},
 		)

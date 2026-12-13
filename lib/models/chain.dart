@@ -305,6 +305,7 @@ ChainBuildResult buildChainConfig({
     throw ChainBuildException('链的跳数必须在 2–5 跳之间，当前 $hopCount 跳。');
   }
   final reservedNames = <String>{
+    'GLOBAL',
     chainOutGroupName,
     chainAutoGroupName,
     for (var i = 1; i < hopCount; i++) ...[
@@ -391,6 +392,14 @@ ChainBuildResult buildChainConfig({
     });
     previousWrapper = chainHopGroupName(hopIndex);
   }
+  // Global mode routes through GLOBAL, which the core otherwise
+  // auto-creates with DIRECT first: an unpicked GLOBAL would bypass
+  // the chain entirely. Pin it to the chain exit.
+  groups.add({
+    'name': 'GLOBAL',
+    'type': 'select',
+    'proxies': [chainOutGroupName, 'DIRECT'],
+  });
   return (
     config: {
       'proxies': proxies,

@@ -91,7 +91,7 @@ class Migration {
 
   /// One-off setting changes for upgrades, apart from [currentVersion], which
   /// backups carry and an older app refuses when it is newer than its own.
-  static const upgradeVersion = 5;
+  static const upgradeVersion = 6;
 
   static const Map<int, Config Function(Config config)> _upgrades = {
     1: _resetThemeColors,
@@ -99,6 +99,7 @@ class Migration {
     3: _followSystemColors,
     4: _turnOffSidebarBlur,
     5: _fixFormerDefaultHosts,
+    6: _enableIpv6Tun,
   };
 
   Future<Config> run() async {
@@ -296,3 +297,10 @@ String? _getStoredDavPassword(Map<String, Object?>? configMap) {
 }
 
 final migration = Migration(store: const _AppMigrationStore());
+
+// With the TUN IPv6 route off, apps on an IPv6 network bypass the VPN
+// entirely: traffic leaves through the local carrier address (and is
+// blocked where the proxy was needed). Stored configs carry the old
+// off default, so flip it once; the switch stays available afterwards.
+Config _enableIpv6Tun(Config config) =>
+    config.copyWith(vpnProps: config.vpnProps.copyWith(ipv6: true));

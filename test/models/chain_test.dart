@@ -58,6 +58,9 @@ void main() {
       expect(out['type'], 'select');
       expect(out['proxies'], ['CHAIN-AUTO', 'L1 ⟵链', 'L2 ⟵链']);
       expect(config['rules'], ['MATCH,CHAIN-OUT']);
+      final global = groupNamed(config, 'GLOBAL');
+      expect(global['type'], 'select');
+      expect(global['proxies'], ['CHAIN-OUT', 'DIRECT']);
       expect(result.warnings, isEmpty);
       expect(result.hopMemberNames, [
         ['R1', 'R2'],

@@ -351,6 +351,22 @@ void main() {
         );
       });
 
+      test('enables the TUN IPv6 route stored off, once', () async {
+        Future<bool> upgrade(int from) async {
+          final configMap = _createConfigMap()
+            ..['vpnProps'] = {'ipv6': false};
+          final store = _FakeMigrationStore(
+            configMap: configMap,
+            version: Migration.currentVersion,
+            upgradeVersion: from,
+          );
+          return (await Migration(store: store).run()).vpnProps.ipv6;
+        }
+
+        expect(await upgrade(5), isTrue);
+        expect(await upgrade(6), isFalse);
+      });
+
       test('replaces each list\'s own former defaults only, keeping the rest '
           'of it as it was', () async {
         final configMap = _createConfigMap()
