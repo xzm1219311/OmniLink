@@ -85,14 +85,14 @@ void main() {
       expect(groupNamed(config, 'HOP2-AUTO')['tolerance'], 200);
       expect(groupNamed(config, 'CHAIN-AUTO')['interval'], 600);
       expect(groupNamed(config, 'CHAIN-AUTO')['tolerance'], 300);
-      expect(groupsOf(config), hasLength(6));
+      expect(groupsOf(config), hasLength(7));
     });
 
     test('builds a five-hop chain', () {
       final result = buildChainConfig(hopPools: [
         for (var i = 1; i <= 5; i++) [ssNode('N$i', 'n$i.example.com', i)],
       ]);
-      expect(groupsOf(result.config), hasLength(10));
+      expect(groupsOf(result.config), hasLength(11));
       expect(result.hopMemberNames, hasLength(5));
       expect(
         groupNamed(result.config, 'CHAIN-OUT')['proxies'],
