@@ -75,7 +75,7 @@ extension type CoreController._(CoreHandlerInterface _interface)
           ? int.tryParse((await markerFile.readAsString()).trim()) ?? 0
           : 0;
       // Bump this stamp whenever the bundled geo assets are replaced.
-      const geoBundleStamp = 20261211;
+      const geoBundleStamp = 20261213;
       final refreshBundled = geoBundleStamp > bundledVersion;
       for (final geoFileName in geoFileNameList) {
         final geoFile = File(join(homePath, geoFileName));
