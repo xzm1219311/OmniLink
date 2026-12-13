@@ -144,8 +144,8 @@ void main() {
   group('proxyServerByName and countryCodeForNodeName', () {
     final db = GeoIpCountryDb.parse(
       buildDb([
-        (ip('8.8.8.0'), ip('8.8.8.255'), 'US'),
         (ip('1.0.0.0'), ip('1.0.0.255'), 'AU'),
+        (ip('8.8.8.0'), ip('8.8.8.255'), 'US'),
         (ip('192.168.0.0'), ip('192.168.255.255'), 'CN'),
       ]),
     );

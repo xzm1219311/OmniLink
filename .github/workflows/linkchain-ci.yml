@@ -17,7 +17,7 @@ on:
       - '.github/workflows/linkchain-ci.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: linkchain-android-ci-${{ github.ref }}
@@ -115,3 +115,12 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish APK to Release (direct .apk download, no zip)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-debug.apk LinkChain.apk
+          gh release view linkchain-latest >/dev/null 2>&1 || \
+            gh release create linkchain-latest --title "星涟 LinkChain 最新版" --notes "固定签名，覆盖安装保数据。直接下载 LinkChain.apk 安装。" --prerelease
+          gh release upload linkchain-latest LinkChain.apk --clobber

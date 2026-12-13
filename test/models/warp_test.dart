@@ -149,7 +149,7 @@ void main() {
       await expectLater(
         registerWarpAccount(
           transport: (url, headers, payload) async =>
-              (status: 429, body: const {}),
+              (status: 429, body: const <String, dynamic>{}),
         ),
         throwsA(
           isA<WarpException>().having(

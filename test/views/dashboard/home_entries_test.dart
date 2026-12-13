@@ -23,8 +23,8 @@ void main() {
     container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(() => TestProfiles(profiles)),
-        visibleGroupsStateProvider.overrideWithBuild(
-          (_, _) => GroupsState(value: groups),
+        visibleGroupsStateProvider.overrideWithValue(
+          GroupsState(value: groups),
         ),
       ],
     );

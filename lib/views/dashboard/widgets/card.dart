@@ -275,17 +275,6 @@ class DashboardCardHeader extends StatelessWidget {
       child: Row(
         spacing: 8,
         children: [
-          // The brand mark on every card header: a short pink-purple
-          // gradient bar, painted once per card, no blur involved.
-          Container(
-            width: 3.5,
-            height: 14 * scale,
-            decoration: ShapeDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [colorScheme.primary, colorScheme.tertiary],
-              ),
               shape: AppShape.full,
             ),
           ),
